@@ -7,7 +7,7 @@ use MT::Test::Env;
 our $test_env;
 
 BEGIN {
-    $test_env = MT::Test::Env->new;
+    $test_env = MT::Test::Env->new(StaticWebPath => undef);
     $ENV{MT_CONFIG} = $test_env->config_file;
 }
 
@@ -16,7 +16,49 @@ use MT::Test::Wizard;
 use MT::Test::App;
 use MT::App::Wizard;
 use File::Copy qw/cp/;
+use Test::MockModule;
 use utf8;
+
+subtest 'Wizard CGI base URL' => sub {
+    local $ENV{SERVER_NAME} = 'example.test';
+    local $ENV{SCRIPT_NAME} = '/internal/mt-wizard.cgi';
+
+    for my $ext (qw(cgi fcgi pl fpl)) {
+        for my $suffix ('', '?lang=en', '/extra', '/extra?lang=en') {
+            local $ENV{REQUEST_URI} = "/public/mt/mt-wizard.$ext$suffix";
+            is(MT::App::Wizard->cgipath, 'http://example.test/public/mt/', $ENV{REQUEST_URI});
+        }
+    }
+
+    local $ENV{REQUEST_URI};
+    is(MT::App::Wizard->cgipath, 'http://example.test/internal/', 'falls back to SCRIPT_NAME');
+};
+
+subtest 'Static path validation on the initial Wizard screen' => sub {
+    local $ENV{MT_TEST_RUN_APP_AS_CGI} = 0;
+    local $ENV{REQUEST_URI} = '/cgi-bin/mt-wizard.cgi/extra?lang=en';
+    my $app = MT::Test::App->new('MT::App::Wizard');
+    my @requests;
+    my $mock_ua = Test::MockModule->new('LWP::UserAgent');
+    $mock_ua->mock(request => sub {
+        my ($ua, $request) = @_;
+        push @requests, [$request->method, $request->uri->path];
+        return HTTP::Response->new(404);
+    });
+
+    my $configured = 0;
+    no warnings 'redefine';
+    local *MT::App::Wizard::is_config_exists = sub { $configured };
+    $app->get_ok;
+    is $app->page_title, 'Welcome to Movable Type';
+    is_deeply \@requests, [['GET', '/cgi-bin/mt-static/mt.js']];
+
+    @requests = ();
+    $configured = 1;
+    $app->get_ok;
+    is $app->page_title, 'Configuration File Exists';
+    is_deeply \@requests, [];
+};
 
 subtest 'MT::App::Wizard behavior when mt-config.cgi exists' => sub {
     my $app      = MT::Test::App->new(app_class => 'MT::App::Wizard', no_redirect => 1);
