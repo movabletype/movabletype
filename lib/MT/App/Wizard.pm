@@ -1139,7 +1139,7 @@ sub cgipath {
 
     # REQUEST_URI for CGI-compliant servers; SCRIPT_NAME for IIS.
     my $uri = $ENV{REQUEST_URI} || $ENV{SCRIPT_NAME} || '';
-    $uri =~ s!/mt-wizard(\.f?cgi|\.f?pl)(\?.*)?$!/!;
+    $uri =~ s!/mt-wizard\.(?:f?cgi|f?pl)(?:[/?].*)?\z!/!;
 
     my $cgipath = '';
     $cgipath = ( $port and $port == 443 ) ? 'https' : 'http';
