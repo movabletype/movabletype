@@ -240,6 +240,9 @@ sub init_permissions {
 
 sub pre_start {
     my $app = shift;
+    return $app->build_page( "start.tmpl", { cfg_exists => 1 } )
+        if $app->is_config_exists;
+
     my %param;
 
     if ($] < 5.016003) {
@@ -258,7 +261,6 @@ sub pre_start {
         $static_file_path = File::Spec->catfile( $app->static_file_path );
     }
 
-    $param{cfg_exists}        = $app->is_config_exists;
     $param{valid_static_path} = 1
         if $app->is_valid_static_path( $app->static_path );
     $param{mt_static_exists} = $app->mt_static_exists;
