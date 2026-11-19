@@ -16,6 +16,7 @@ use MT::Test::Wizard;
 use MT::Test::App;
 use MT::App::Wizard;
 use File::Copy qw/cp/;
+use Path::Tiny;
 use Test::MockModule;
 use utf8;
 
@@ -97,6 +98,34 @@ subtest 'MT::App::Wizard behavior when mt-config.cgi exists' => sub {
         is($title => "Configuration File Exists", 'Title is "Configuration File Exists"');
         isnt($title => "Database Configuration", 'Title is not "Database Configuration"');
     }
+
+    subtest 'Direct run_step requests show the configuration notice' => sub {
+        local $ENV{MT_TEST_RUN_APP_AS_CGI} = 0;
+        my $app = MT::Test::App->new('MT::App::Wizard');
+        for my $method (qw(get_ok post_ok)) {
+            $app->$method({ __mode => 'run_step', step => 'start', next_step => 'start' });
+            is $app->_app->mode, 'pre_start', 'dispatches to the initial screen';
+            is $app->page_title, 'Configuration File Exists';
+        }
+    };
+
+    subtest 'Only the manual file confirmation shows the completion screen' => sub {
+        local $ENV{MT_TEST_RUN_APP_AS_CGI} = 0;
+        my $cfg = Path::Tiny->tempfile;
+        $cfg->spew("StaticWebPath /custom-static\n");
+        my $wizard = Test::MockModule->new('MT::App::Wizard');
+        $wizard->mock(_config_file_path => sub { "$cfg" });
+        my $app = MT::Test::App->new('MT::App::Wizard');
+        my %confirm = (__mode => 'retry', step => 'seed', manually => 1);
+
+        $app->post_ok({ %confirm, set_static_uri_to => '/form-value/' });
+        is $app->page_title, 'Configuration File';
+        $app->content_like(qr/You've successfully configured Movable Type/);
+        $app->content_like(qr{href="/custom-static/css/chromeless\.css\?});
+
+        $app->get_ok({ %confirm });
+        is $app->page_title, 'Configuration File Exists';
+    };
 
     if ($remove && -e $home_cfg) {
         unlink $home_cfg;
