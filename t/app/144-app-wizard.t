@@ -54,6 +54,19 @@ subtest 'Static path validation on the initial Wizard screen' => sub {
     is_deeply \@requests, [['GET', '/cgi-bin/mt-static/mt.js']];
 
     @requests = ();
+    {
+        local $] = 5.014000;
+        $app->get_ok;
+        $app->content_like(qr/Please upgrade to at least Perl/);
+        is_deeply \@requests, [];
+    }
+
+    my $deps = Test::MockModule->new('MT::Util::Dependencies');
+    $deps->mock(lacks_core_modules => sub { 1 });
+    $app->get_ok;
+    $app->content_like(qr/does not have some of the core modules/);
+    is_deeply \@requests, [];
+
     $configured = 1;
     $app->get_ok;
     is $app->page_title, 'Configuration File Exists';

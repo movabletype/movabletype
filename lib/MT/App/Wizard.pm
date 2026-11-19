@@ -240,26 +240,30 @@ sub init_permissions {
 
 sub pre_start {
     my $app = shift;
-    return $app->build_page( "start.tmpl", { cfg_exists => 1 } )
-        if $app->is_config_exists;
+    my %stop_reason;
 
-    my %param;
+    if ($app->is_config_exists) {
+        $stop_reason{cfg_exists} = 1;
+    }
+    elsif ($] < 5.016003) {
+        $stop_reason{perl_is_too_old} = 1;
+        $stop_reason{version}         = sprintf('%vd', $^V);
+    }
+    elsif (eval { require MT::Util::Dependencies; 1 }
+        && MT::Util::Dependencies->lacks_core_modules)
+    {
+        $stop_reason{perl_lacks_core_modules} = 1;
+    }
 
-    if ($] < 5.016003) {
-        $param{perl_is_too_old} = 1;
-        $param{version}         = sprintf('%vd', $^V);
-    }
-    if (eval { require MT::Util::Dependencies; 1 }) {
-        if (MT::Util::Dependencies->lacks_core_modules) {
-            $param{perl_lacks_core_modules} = 1;
-        }
-    }
+    return $app->build_page( "start.tmpl", \%stop_reason ) if %stop_reason;
 
     require File::Spec;
     my ($static_file_path);
     if ( !$@ ) {
         $static_file_path = File::Spec->catfile( $app->static_file_path );
     }
+
+    my %param;
 
     $param{valid_static_path} = 1
         if $app->is_valid_static_path( $app->static_path );
