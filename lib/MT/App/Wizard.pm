@@ -10,7 +10,7 @@ use strict;
 use warnings;
 use base qw( MT::App );
 
-use MT::Util qw( browser_language );
+use MT::Util qw( browser_language is_valid_email );
 
 sub id {'wizard'}
 
@@ -207,6 +207,13 @@ sub run_step {
 
     if (length $param{sendmail_path} && !grep { $_ eq $param{sendmail_path} } @Sendmail) {
         return $app->error($app->translate('Invalid parameter.'));
+    }
+
+    for my $field (qw(email_address_main test_mail_address)) {
+        next unless length $param{$field};
+        my $address = is_valid_email($param{$field})
+            or return $app->error($app->translate("'[_1]' requires a valid email", $field));
+        $param{$field} = $address;
     }
 
     if ($curr_step && $app->param('save')) {
