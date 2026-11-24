@@ -142,6 +142,14 @@ sub list_props {
                 },
             ],
             bulk_html => \&_bulk_author_name_html,
+            terms     => sub {
+                my $prop = shift;
+                my $app  = MT->app;
+                if ($app->id eq 'data_api' && !$app->user->is_superuser) {
+                    return;
+                }
+                return $prop->super(@_);
+            },
         },
         nickname => {
             auto      => 1,
@@ -208,6 +216,12 @@ sub list_props {
             terms   => sub {
                 my $prop = shift;
                 my ( $args, $db_terms, $db_args ) = @_;
+
+                my $app = MT->app;
+                if ($app->id eq 'data_api' && !$app->user->is_superuser) {
+                    return;
+                }
+
                 my $val      = $prop->normalized_value(@_);
                 my %statuses = (
                     active   => ACTIVE(),
@@ -259,6 +273,11 @@ sub list_props {
             },
             terms => sub {
                 my ( $prop, $args, $db_terms, $db_args ) = @_;
+                my $app = MT->app;
+                if ($app->id eq 'data_api' && !$app->user->is_superuser) {
+                    return;
+                }
+
                 my $priv = $args->{value};
                 $priv =~ s/^system\.//;
                 $db_args->{join} = MT->model('permission')->join_on(
@@ -274,6 +293,14 @@ sub list_props {
             auto    => 1,
             label   => 'Email Address',
             display => 'none',
+            terms   => sub {
+                my $prop = shift;
+                my $app  = MT->app;
+                if ($app->id eq 'data_api' && !$app->user->is_superuser) {
+                    return;
+                }
+                return $prop->super(@_);
+            },
         },
         lockout => {
             base    => '__virtual.single_select',
@@ -282,6 +309,11 @@ sub list_props {
             col     => 'lockout',
             terms   => sub {
                 my $prop = shift;
+                my $app  = MT->app;
+                if ($app->id eq 'data_api' && !$app->user->is_superuser) {
+                    return;
+                }
+
                 my ( $args, $db_terms, $db_args ) = @_;
                 my $val = $prop->normalized_value(@_);
                 require MT::Lockout;
@@ -307,6 +339,13 @@ sub list_props {
             base    => '__virtual.content',
             fields  => [qw( name nickname email url )],
             display => 'none',
+            terms   => sub {
+                my $prop = shift;
+                my $app  = MT->app;
+                local $prop->{fields} = [grep { $_ ne 'name' && $_ ne 'email' } @{ $prop->{fields} }]
+                    if $app->id eq 'data_api' && !$app->user->is_superuser;
+                return $prop->super(@_);
+            },
         },
     };
 }
