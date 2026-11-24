@@ -75,13 +75,18 @@
 
       <div id="params" <mt:unless name="mail_transfer">style="display: none"</mt:unless>>
       <!-- SendMailPath -->
-        <div id="sendmail_path" <mt:unless name="use_sendmail">style="display: none"</mt:unless>>
+        <div id="sendmail_path_group" <mt:unless name="use_sendmail">style="display: none"</mt:unless>>
           <mtapp:setting
              id="sendmail_path"
              label="<__trans phrase="Sendmail Path">"
              label_class="top-label"
              required="1">
-            <input type="text" id="sendmail_path" class="form-control text full" name="sendmail_path" value="<mt:if name="sendmail_path"><mt:var name="sendmail_path" escape="html"></mt:if>" />
+            <select id="sendmail_path" class="custom-select form-control form-select" name="sendmail_path">
+              <option value=""><__trans phrase="Select One..."></option>
+            <mt:loop name="sendmail_paths">
+              <option value="<mt:var name="path">"<mt:if name="selected"> selected="selected"</mt:if>><mt:var name="path"></option>
+            </mt:loop>
+            </select>
           </mtapp:setting>
         </div>
 
@@ -254,7 +259,7 @@ jQuery(function() {
     jQuery('#mail_transfer').on('change', function() {
         var type = jQuery(':selected', this).val();
         if ((type == "smtp")) {
-            jQuery('#sendmail_path').hide();
+            jQuery('#sendmail_path_group').hide();
             jQuery('#goback').hide();
             jQuery('#smtp_server').show();
             jQuery('#smtp_port').show();
@@ -262,7 +267,7 @@ jQuery(function() {
             jQuery('#params').show();
             jQuery('#smtp_server').trigger('focus');
         } else if (type == "sendmail") {
-            jQuery('#sendmail_path').show();
+            jQuery('#sendmail_path_group').show();
             jQuery('#goback').hide();
             jQuery('#smtp_server').hide();
             jQuery('#smtp_port').hide();
