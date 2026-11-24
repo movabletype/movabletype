@@ -132,6 +132,34 @@ subtest 'MT::App::Wizard behavior when mt-config.cgi exists' => sub {
     }
 };
 
+subtest 'Sendmail path in the wizard' => sub {
+    local $ENV{MT_TEST_RUN_APP_AS_CGI} = 0;
+    my $guard = MT::Test::Wizard::ConfigGuard->new;
+    my $app   = MT::Test::App->new('MT::App::Wizard');
+    $app->get_ok({ __mode => 'retry', step => 'optional' });
+    my $input = $app->form->find_input('sendmail_path');
+    is_deeply [$input->possible_values], ['', qw(/usr/lib/sendmail /usr/sbin/sendmail /usr/ucblib/sendmail)];
+
+    my $path = '/custom/sendmail';
+    $app->post_ok({ __mode => 'test', step => 'optional', test => 1, sendmail_path => $path });
+    $app->content_like(qr/Invalid parameter\./);
+
+    my $config = $app->_app->serialize_config(sendmail_path => $path);
+    $app->post_ok({ __mode => 'retry', step => 'seed', config => $config });
+    $app->content_like(qr/Invalid parameter\./);
+
+    test_wizard(
+        optional => {
+            mail_transfer      => 'sendmail',
+            sendmail_path      => '/usr/ucblib/sendmail',
+            email_address_main => 'test@localhost.localdomain',
+        },
+        mt_config => {
+            like => ['SendMailPath /usr/ucblib/sendmail'],
+        },
+    );
+};
+
 subtest 'SMTPAuth' => sub {
     test_wizard(
         optional => {

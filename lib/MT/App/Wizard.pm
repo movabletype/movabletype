@@ -183,6 +183,9 @@ sub init_core_registry {
     };
 }
 
+my @Sendmail
+    = qw( /usr/lib/sendmail /usr/sbin/sendmail /usr/ucblib/sendmail );
+
 sub run_step {
     my $app       = shift;
     my $steps     = $app->registry("wizard_steps");
@@ -196,10 +199,14 @@ sub run_step {
         foreach ( @{ $keys->{$curr_step} } ) {
             $param{$_} = $app->param($_);
         }
+    }
 
-        if ( $app->param('save') ) {
-            $app->param( 'config', $app->serialize_config(%param) );
-        }
+    if (length $param{sendmail_path} && !grep { $_ eq $param{sendmail_path} } @Sendmail) {
+        return $app->error($app->translate('Invalid parameter.'));
+    }
+
+    if ($curr_step && $app->param('save')) {
+        $app->param('config', $app->serialize_config(%param));
     }
 
     $h = $steps->{$next_step}{handler};
@@ -818,9 +825,6 @@ sub cfg_dir {
     $app->build_page( "cfg_dir.tmpl", \%param );
 }
 
-my @Sendmail
-    = qw( /usr/lib/sendmail /usr/sbin/sendmail /usr/ucblib/sendmail );
-
 sub optional {
     my $app   = shift;
     my %param = @_;
@@ -838,7 +842,10 @@ sub optional {
         $sm_loc = $loc, last if -x $loc && !-d $loc;
     }
     $param{sendmail_path} = $sm_loc || '';
-    $param{smtp_server}   = $mgr->default('SMTPServer')
+    $param{sendmail_paths} = [
+        map { { path => $_, selected => $_ eq $param{sendmail_path} } } @Sendmail
+    ];
+    $param{smtp_server} = $mgr->default('SMTPServer')
         unless $param{smtp_server};
     $param{smtp_port} = 25
         unless $param{smtp_port};
