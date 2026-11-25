@@ -10,7 +10,7 @@ use strict;
 use warnings;
 use base qw( MT::App );
 
-use MT::Util qw( browser_language );
+use MT::Util qw( browser_language is_valid_email );
 
 sub id {'wizard'}
 
@@ -48,6 +48,11 @@ sub init_request {
     my $default_lang = $app->param('default_language') || browser_language();
     $app->set_language($default_lang);
     $app->init_lang_defaults();
+
+    if ($app->is_config_exists) {
+        $app->mode('pre_start');
+        return;
+    }
 
     my $mode = $app->mode;
     return
@@ -88,15 +93,6 @@ sub init_request {
             $prev_step = $s->{key};
         }
         $app->delete_param('test') if $app->param('test');
-    }
-
-    # If mt-config.cgi exists, redirect to error screen
-    my $cfg_exists = $app->is_config_exists();
-    if ( $cfg_exists && lc $step ne 'seed' ) {
-        my %param;
-        $param{cfg_exists} = 1;
-        $app->mode('pre_start');
-        return $app->build_page( "start.tmpl", \%param );
     }
 
     $app->param( 'next_step', $new_step );
@@ -187,6 +183,9 @@ sub init_core_registry {
     };
 }
 
+my @Sendmail
+    = qw( /usr/lib/sendmail /usr/sbin/sendmail /usr/ucblib/sendmail );
+
 sub run_step {
     my $app       = shift;
     my $steps     = $app->registry("wizard_steps");
@@ -200,10 +199,21 @@ sub run_step {
         foreach ( @{ $keys->{$curr_step} } ) {
             $param{$_} = $app->param($_);
         }
+    }
 
-        if ( $app->param('save') ) {
-            $app->param( 'config', $app->serialize_config(%param) );
-        }
+    if (length $param{sendmail_path} && !grep { $_ eq $param{sendmail_path} } @Sendmail) {
+        return $app->error($app->translate('Invalid parameter.'));
+    }
+
+    for my $field (qw(email_address_main test_mail_address)) {
+        next unless length $param{$field};
+        my $address = is_valid_email($param{$field})
+            or return $app->error($app->translate("'[_1]' requires a valid email", $field));
+        $param{$field} = $address;
+    }
+
+    if ($curr_step && $app->param('save')) {
+        $app->param('config', $app->serialize_config(%param));
     }
 
     $h = $steps->{$next_step}{handler};
@@ -240,17 +250,41 @@ sub init_permissions {
 
 sub pre_start {
     my $app = shift;
-    my %param;
+    my %stop_reason;
 
-    if ($] < 5.016003) {
-        $param{perl_is_too_old} = 1;
-        $param{version}         = sprintf('%vd', $^V);
-    }
-    if (eval { require MT::Util::Dependencies; 1 }) {
-        if (MT::Util::Dependencies->lacks_core_modules) {
-            $param{perl_lacks_core_modules} = 1;
+    if ($app->is_config_exists) {
+        # Show the completion screen after manual configuration.
+        if (   $app->request_method eq 'POST'
+            && ($app->param('__mode') || '') eq 'retry'
+            && ($app->param('step') || '') eq 'seed'
+            && ($app->param('manually') || '') eq '1')
+        {
+            my %param = (config_created => 1);
+            my $cfg = MT::ConfigMgr->new;
+            if ($cfg->read_config_file($app->_config_file_path)) {
+                my $path = $cfg->get('StaticWebPath');
+                if (length $path) {
+                    $param{static_web_path} = $path;
+                    $path .= '/' unless $path =~ m!/$!;
+                    $param{static_uri} = $path;
+                }
+            }
+            $app->_set_script_paths(\%param);
+            return $app->SUPER::build_page('complete.tmpl', \%param);
         }
+        $stop_reason{cfg_exists} = 1;
     }
+    elsif ($] < 5.016003) {
+        $stop_reason{perl_is_too_old} = 1;
+        $stop_reason{version}         = sprintf('%vd', $^V);
+    }
+    elsif (eval { require MT::Util::Dependencies; 1 }
+        && MT::Util::Dependencies->lacks_core_modules)
+    {
+        $stop_reason{perl_lacks_core_modules} = 1;
+    }
+
+    return $app->build_page( "start.tmpl", \%stop_reason ) if %stop_reason;
 
     require File::Spec;
     my ($static_file_path);
@@ -258,7 +292,8 @@ sub pre_start {
         $static_file_path = File::Spec->catfile( $app->static_file_path );
     }
 
-    $param{cfg_exists}        = $app->is_config_exists;
+    my %param;
+
     $param{valid_static_path} = 1
         if $app->is_valid_static_path( $app->static_path );
     $param{mt_static_exists} = $app->mt_static_exists;
@@ -797,9 +832,6 @@ sub cfg_dir {
     $app->build_page( "cfg_dir.tmpl", \%param );
 }
 
-my @Sendmail
-    = qw( /usr/lib/sendmail /usr/sbin/sendmail /usr/ucblib/sendmail );
-
 sub optional {
     my $app   = shift;
     my %param = @_;
@@ -817,7 +849,10 @@ sub optional {
         $sm_loc = $loc, last if -x $loc && !-d $loc;
     }
     $param{sendmail_path} = $sm_loc || '';
-    $param{smtp_server}   = $mgr->default('SMTPServer')
+    $param{sendmail_paths} = [
+        map { { path => $_, selected => $_ eq $param{sendmail_path} } } @Sendmail
+    ];
+    $param{smtp_server} = $mgr->default('SMTPServer')
         unless $param{smtp_server};
     $param{smtp_port} = 25
         unless $param{smtp_port};
@@ -917,6 +952,33 @@ sub optional {
     $app->build_page( "optional.tmpl", \%param );
 }
 
+sub _set_script_paths {
+    my ($app, $param) = @_;
+    my $r_uri = $ENV{REQUEST_URI} || $ENV{SCRIPT_NAME} || '';
+    if ((($r_uri =~ m/\/mt-wizard\.(\w+)(\?.*)?$/) && ($1 ne 'cgi'))) {
+        my $new = '';
+        $new = '.' . $1;
+        my @scripts;
+        my $cfg      = $app->config;
+        my @cfg_keys = grep { /Script$/ } keys %{ $cfg->{__settings} };
+        $param->{mt_script} = $app->config->AdminScript;
+        foreach my $key (@cfg_keys) {
+            my $path = $cfg->get($key);
+            $path =~ s/\.cgi$/$new/;
+            if (-e File::Spec->catfile($app->{mt_dir}, $path)) {
+                $param->{mt_script} = $path if $key eq 'AdminScript';
+                push @scripts, { name => $key, path => $path };
+            }
+        }
+        if (@scripts) {
+            $param->{script_loop}    = \@scripts if @scripts;
+            $param->{non_cgi_suffix} = 1;
+        }
+    } else {
+        $param->{mt_script} = $app->config->AdminScript;
+    }
+}
+
 sub seed {
     my $app   = shift;
     my %param = @_;
@@ -943,29 +1005,7 @@ sub seed {
     $param{static_uri}      = $uri->path;
     my $drivers = $app->object_drivers;
 
-    my $r_uri = $ENV{REQUEST_URI} || $ENV{SCRIPT_NAME};
-    if ((($r_uri =~ m/\/mt-wizard\.(\w+)(\?.*)?$/) && ($1 ne 'cgi'))) {
-        my $new = '';
-        $new = '.' . $1;
-        my @scripts;
-        my $cfg      = $app->config;
-        my @cfg_keys = grep { /Script$/ } keys %{ $cfg->{__settings} };
-        $param{mt_script} = $app->config->AdminScript;
-        foreach my $key (@cfg_keys) {
-            my $path = $cfg->get($key);
-            $path =~ s/\.cgi$/$new/;
-            if (-e File::Spec->catfile($app->{mt_dir}, $path)) {
-                $param{mt_script} = $path if $key eq 'AdminScript';
-                push @scripts, { name => $key, path => $path };
-            }
-        }
-        if (@scripts) {
-            $param{script_loop}    = \@scripts if @scripts;
-            $param{non_cgi_suffix} = 1;
-        }
-    } else {
-        $param{mt_script} = $app->config->AdminScript;
-    }
+    $app->_set_script_paths(\%param);
 
     # unserialize database configuration
     if ( my $dbtype = $param{dbtype} ) {
@@ -1061,7 +1101,7 @@ sub seed {
     my $data = $app->build_page( "mt-config.tmpl", \%param );
 
     my $manually = $app->param('manually');
-    my $cfg_file = File::Spec->catfile( $app->{mt_dir}, 'mt-config.cgi' );
+    my $cfg_file = $app->_config_file_path;
     if ( !-f $cfg_file ) {
 
         # write!
@@ -1139,7 +1179,7 @@ sub cgipath {
 
     # REQUEST_URI for CGI-compliant servers; SCRIPT_NAME for IIS.
     my $uri = $ENV{REQUEST_URI} || $ENV{SCRIPT_NAME} || '';
-    $uri =~ s!/mt-wizard(\.f?cgi|\.f?pl)(\?.*)?$!/!;
+    $uri =~ s!/mt-wizard\.(?:f?cgi|f?pl)(?:[/?].*)?\z!/!;
 
     my $cgipath = '';
     $cgipath = ( $port and $port == 443 ) ? 'https' : 'http';
@@ -1260,16 +1300,15 @@ sub is_valid_static_path {
         && ( $response->content =~ m/function\s+openManual/s );
 }
 
+sub _config_file_path {
+    my $app = shift;
+    require File::Spec;
+    return File::Spec->catfile($app->{mt_dir}, 'mt-config.cgi');
+}
+
 sub is_config_exists {
     my $app = shift;
-
-    require File::Spec;
-    my ( $cfg, $cfg_exists, $static_file_path );
-    if ( !$@ ) {
-        $cfg = File::Spec->catfile( $app->{mt_dir}, 'mt-config.cgi' );
-        $cfg_exists |= 1 if -f $cfg;
-    }
-    return $cfg_exists;
+    return -f $app->_config_file_path;
 }
 
 sub set_form_fields {
