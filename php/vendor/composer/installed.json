@@ -80,17 +80,17 @@
         },
         {
             "name": "smarty/smarty",
-            "version": "v4.6.0",
-            "version_normalized": "4.6.0.0",
+            "version": "v4.6.1",
+            "version_normalized": "4.6.1.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/smarty-php/smarty.git",
-                "reference": "619e59aa1fecfa8c184dc6143568502051af9fc3"
+                "reference": "3f60fe2058b8b3944907038afc0296a1e55c61b9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/smarty-php/smarty/zipball/619e59aa1fecfa8c184dc6143568502051af9fc3",
-                "reference": "619e59aa1fecfa8c184dc6143568502051af9fc3",
+                "url": "https://api.github.com/repos/smarty-php/smarty/zipball/3f60fe2058b8b3944907038afc0296a1e55c61b9",
+                "reference": "3f60fe2058b8b3944907038afc0296a1e55c61b9",
                 "shasum": ""
             },
             "require": {
@@ -100,7 +100,7 @@
                 "phpunit/phpunit": "^8.5 || ^7.5",
                 "smarty/smarty-lexer": "^3.1"
             },
-            "time": "2026-11-16T10:12:35+00:00",
+            "time": "2026-11-27T09:56:39+00:00",
             "type": "library",
             "extra": {
                 "branch-alias": {
@@ -143,7 +143,7 @@
             "support": {
                 "forum": "https://github.com/smarty-php/smarty/discussions",
                 "issues": "https://github.com/smarty-php/smarty/issues",
-                "source": "https://github.com/smarty-php/smarty/tree/v4.6.0"
+                "source": "https://github.com/smarty-php/smarty/tree/v4.6.1"
             },
             "funding": [
                 {
