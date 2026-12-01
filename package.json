@@ -89,7 +89,7 @@
     "postcss-flexbugs-fixes": "^5.0.1",
     "prettier": "^3.3.3",
     "prettier-plugin-svelte": "^4.1.1",
-    "rollup": "^4.63.5",
+    "rollup": "^4.68.9",
     "rollup-plugin-css-only": "^4.5.5",
     "rollup-plugin-esbuild": "^6.1.1",
     "rollup-plugin-livereload": "^2.0.5",
