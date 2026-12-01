@@ -55,6 +55,36 @@ MT::Test::Tag->run_php_tests($blog_id);
 
 __END__
 
+=== MTSubFolders glue
+--- template
+<mt:SubFolders top="1" glue=","><mt:FolderLabel></mt:SubFolders>
+--- expected
+bar,baz,foo
+
+=== MTTopLevelFolders glue
+--- template
+<mt:TopLevelFolders glue="|"><mt:FolderLabel></mt:TopLevelFolders>
+--- expected
+bar|baz|foo
+
+=== MTSubFolders zero glue
+--- template
+<mt:SubFolders top="1" glue="0"><mt:FolderLabel></mt:SubFolders>
+--- expected
+bar0baz0foo
+
+=== MTSubFolders glue skips empty middle output
+--- template
+<mt:SubFolders top="1" glue="|"><mt:If tag="FolderLabel" ne="baz"><mt:FolderLabel></mt:If></mt:SubFolders>
+--- expected
+bar|foo
+
+=== MTSubFolders nested glue restores outer state
+--- template
+<mt:SubFolders top="1" glue="|"><mt:FolderLabel>[<mt:SubFolders top="1" glue=","><mt:FolderLabel></mt:SubFolders>]</mt:SubFolders>
+--- expected
+bar[bar,baz,foo]|baz[bar,baz,foo]|foo[bar,baz,foo]
+
 === MTSubFolders top="1"
 --- template
 <MTSubFolders top="1"><MTFolderLabel>

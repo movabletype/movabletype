@@ -298,3 +298,117 @@ cat_child1
 --- expected
 cat_child2
 cat_child1
+
+=== MTSubCategories glue
+--- template
+<mt:SubCategories top="1" glue=" | "><mt:CategoryLabel></mt:SubCategories>
+--- expected
+foo | bar | baz
+
+=== MTTopLevelCategories glue and descending order
+--- template
+<mt:TopLevelCategories sort_by="label" sort_order="descend" glue=","><mt:CategoryLabel></mt:TopLevelCategories>
+--- expected
+foo,baz,bar
+
+=== MTSubCategories glue with category set
+--- template
+<mt:SubCategories category="cat_parent" category_set_id="3" glue=","><mt:CategoryLabel></mt:SubCategories>
+--- expected
+cat_child2,cat_child1
+
+=== MTSubCategories glue with one child
+--- template
+<mt:SubCategories category="foo" glue=","><mt:CategoryLabel></mt:SubCategories>
+--- expected
+c123
+
+=== MTSubCategories glue without children
+--- template
+[<mt:SubCategories category="bar" glue=","><mt:CategoryLabel></mt:SubCategories>]
+--- expected
+[]
+
+=== MTSubCategories glue with include_current
+--- template
+<mt:SubCategories category="foo" include_current="1" glue=","><mt:CategoryLabel></mt:SubCategories>
+--- expected
+foo
+
+=== MTSubCategories empty glue
+--- template
+<mt:SubCategories top="1" glue=""><mt:CategoryLabel></mt:SubCategories>
+--- expected
+foobarbaz
+
+=== MTSubCategories zero glue
+--- template
+<mt:SubCategories top="1" glue="0"><mt:CategoryLabel></mt:SubCategories>
+--- expected
+foo0bar0baz
+
+=== MTSubCategories glue with zero output
+--- template
+<mt:SubCategories top="1" glue="|">0</mt:SubCategories>
+--- expected
+0|0|0
+
+=== MTSubCategories glue skips empty middle output
+--- template
+<mt:SubCategories top="1" glue="|"><mt:If tag="CategoryLabel" ne="bar"><mt:CategoryLabel></mt:If></mt:SubCategories>
+--- expected
+foo|baz
+
+=== MTSubCategories glue skips empty first and last outputs
+--- template
+<mt:SubCategories top="1" glue="|"><mt:If tag="CategoryLabel" eq="bar"><mt:CategoryLabel></mt:If></mt:SubCategories>
+--- expected
+bar
+
+=== MTSubCategories glue with all outputs empty
+--- template
+[<mt:SubCategories top="1" glue="|"><mt:If tag="CategoryLabel" eq="missing"><mt:CategoryLabel></mt:If></mt:SubCategories>]
+--- expected
+[]
+
+=== MTSubCategories nested glue restores outer state
+--- template
+<mt:SubCategories top="1" glue="|"><mt:CategoryLabel>[<mt:SubCategories top="1" glue=","><mt:CategoryLabel></mt:SubCategories>]</mt:SubCategories>
+--- expected
+foo[foo,bar,baz]|bar[foo,bar,baz]|baz[foo,bar,baz]
+
+=== MTSubCategories nested block without glue
+--- template
+<mt:SubCategories top="1" glue="|"><mt:CategoryLabel>[<mt:SubCategories top="1"><mt:CategoryLabel></mt:SubCategories>]</mt:SubCategories>
+--- expected
+foo[foobarbaz]|bar[foobarbaz]|baz[foobarbaz]
+
+=== MTSubCatsRecurse glue separates siblings at each level
+--- template
+<mt:TopLevelCategories category_set_id="3" glue="|"><mt:CategoryLabel><mt:HasSubCategories>[<$mt:SubCatsRecurse$>]</mt:HasSubCategories></mt:TopLevelCategories>
+--- expected
+cat_parent[cat_child2|cat_child1]
+
+=== MTSubCatsRecurse without glue preserves output
+--- template
+<mt:TopLevelCategories category_set_id="3"><mt:CategoryLabel><mt:HasSubCategories>[<$mt:SubCatsRecurse$>]</mt:HasSubCategories></mt:TopLevelCategories>
+--- expected
+cat_parent[cat_child2cat_child1]
+
+=== MTSubCatsRecurse zero glue and zero output
+--- template
+<mt:TopLevelCategories category_set_id="3" glue="0">0<mt:HasSubCategories>[<$mt:SubCatsRecurse$>]</mt:HasSubCategories></mt:TopLevelCategories>
+--- expected
+0[000]
+
+=== MTSubCatsRecurse glue skips empty child output
+--- template
+<mt:TopLevelCategories category_set_id="3" glue="|"><mt:If tag="CategoryLabel" ne="cat_child2"><mt:CategoryLabel></mt:If><mt:HasSubCategories>[<$mt:SubCatsRecurse$>]</mt:HasSubCategories></mt:TopLevelCategories>
+--- expected
+cat_parent[cat_child1]
+
+=== MTSubCatsRecurse glue restored after nested block
+--- template
+<mt:TopLevelCategories category_set_id="3" glue="|"><mt:CategoryLabel><mt:HasSubCategories>(<mt:TopLevelCategories glue=","><mt:CategoryLabel></mt:TopLevelCategories>)[<$mt:SubCatsRecurse$>]</mt:HasSubCategories></mt:TopLevelCategories>
+--- expected
+cat_parent(foo,bar,baz)[cat_child2|cat_child1]

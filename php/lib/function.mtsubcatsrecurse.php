@@ -28,6 +28,7 @@ function smarty_function_mtsubcatsrecurse($args, &$ctx) {
     $sort_order = $ctx->stash('subCatsSortOrder');
     $sort_by = $ctx->stash('subCatsSortBy');
     $sort_by or $sort_by = 'user_custom';
+    $glue = $ctx->stash('subCatsGlue');
 
     # Get the class info
     $class = 'category';
@@ -66,8 +67,12 @@ function smarty_function_mtsubcatsrecurse($args, &$ctx) {
         ob_start();
         $fn($ctx, array());
         #call_user_method($fn, $ctx, $ctx, array());
-        $res .= ob_get_contents();
+        $out = ob_get_contents();
         ob_end_clean();
+        if (isset($glue) && strlen($res) && strlen($out)) {
+            $res .= $glue;
+        }
+        $res .= $out;
         $count++;
     }
     $ctx->restore($localvars);

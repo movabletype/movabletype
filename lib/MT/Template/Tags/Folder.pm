@@ -268,6 +268,11 @@ is ignored if C<sort_method> is unspecified.
 If set to 1, displays only top level folders. Same as using
 L<TopLevelFolders>.
 
+=item * glue
+
+An optional string inserted between non-empty outputs. When used with
+L<SubFolderRecurse>, it also separates sibling outputs at each level.
+
 =back
 
 =for tags folders
