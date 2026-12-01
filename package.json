@@ -98,7 +98,7 @@
     "svelte": "^5.56.4",
     "svelte-check": "^4.7.7",
     "svelte-preprocess": "^6.0.3",
-    "terser": "^5.48.0",
+    "terser": "^5.51.4",
     "typescript": "^5.7.3",
     "vite": "^8.3.4",
     "vitest": "^4.1.12"
