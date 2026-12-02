@@ -124,6 +124,11 @@ sub terms_author_name {
     my $prop = shift;
     my ( $args, $load_terms, $load_args ) = @_;
 
+    my $app = MT->app;
+    if ($app->id eq 'data_api' && !$app->user->is_superuser) {
+        return;
+    }
+
     my $prop_super = MT->registry( 'list_properties', '__virtual', 'string' );
 
     my ( $name_query, $nick_query );
@@ -179,6 +184,11 @@ sub terms_author_name {
 sub terms_author_status {
     my $prop = shift;
     my ( $args, $db_terms, $db_args ) = @_;
+
+    my $app = MT->app;
+    if ($app->id eq 'data_api' && !$app->user->is_superuser) {
+        return;
+    }
 
     my $status_query = $prop->super(@_);
     my $author_join
