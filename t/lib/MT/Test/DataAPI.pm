@@ -163,7 +163,14 @@ sub test_data_api {
         if ( lc $data->{method} eq 'get' && $data->{params} ) {
             $note .= '?'
                 . join( '&',
-                map { $_ . '=' . $data->{params}{$_} }
+                map {
+                    $_ . '='
+                        . (
+                        ref $data->{params}{$_}
+                        ? MT::Util::to_json($data->{params}{$_}, { canonical => 1 })
+                        : $data->{params}{$_}
+                        ),
+                }
                 sort keys %{ $data->{params} } );
         }
         $note .= ' ' . $data->{method};
