@@ -2304,6 +2304,10 @@ sub build_upload_destination {
 
 sub asset_from_url {
     my ($image_url) = @_;
+
+    require MT::Util::Deprecated;
+    MT::Util::Deprecated::warning(since => '9.4.0');
+
     my $ua = MT->new_ua( { timeout => 10 } ) or return;
     my $resp = $ua->get($image_url);
     return undef unless $resp->is_success;
