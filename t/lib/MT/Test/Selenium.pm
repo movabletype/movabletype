@@ -430,6 +430,10 @@ sub get_browser_error_log {
         if ($log->{source} eq 'console-api' && $log->{level} =~ qr{INFO|WARNING}) {
             next;
         }
+        if ($log->{source} eq 'recommendation' && $log->{level} =~ qr{DEBUG}) {
+            Test::More::note("<recommendation> $log->{message}");
+            next;
+        }
         push(@filtered, $log);
     }
     return @filtered;
