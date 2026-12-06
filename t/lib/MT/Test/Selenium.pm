@@ -434,6 +434,12 @@ sub get_browser_error_log {
             Test::More::note("<recommendation> $log->{message}");
             next;
         }
+        if ($log->{source} eq 'violation'
+            && $log->{message} =~ qr{jquery\.js}
+            && $log->{message} =~ qr{Permissions policy violation: unload is not allowed in this document\.}) {
+            Test::More::note("<violation> $log->{message}");
+            next;
+        }
         push(@filtered, $log);
     }
     return @filtered;
