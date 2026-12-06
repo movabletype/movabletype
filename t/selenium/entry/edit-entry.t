@@ -72,6 +72,7 @@ subtest 'create new entry' => sub {
     $s->wait_until_ready;
 
     $s->screenshot('create-entry');
+    note 'title: '. $s->driver->get_title; # XXX flacky with Chromium 158.0.8127.107
 
     my $entry = MT->model('entry')->load({ blog_id => $blog->id });
     is($entry->title, 'Create Entry Test');
