@@ -505,35 +505,28 @@ sub wait_until_ready {
     wait_until { $self->driver->execute_script("return document.readyState === 'complete'") };
 }
 
-sub scroll_to_element {
-    my ($self, $selector) = @_;
-    my $do_scroll = $self->driver->execute_script(qq{
-        var button = document.querySelector('$selector');
-        var rect = button.getBoundingClientRect();
-        if (!((rect.top >= 0) && (rect.bottom < document.documentElement.clientHeight))) {
-            window.scrollTo(0, rect.top + document.documentElement.scrollTop);
-            return 1;
-        } else {
-            return 0;
-        }
-    });
-
-    return unless $do_scroll;
-
-    wait_until {
-        my $is_finished = $self->driver->execute_script(qq{
-            var rect = document.querySelector('$selector').getBoundingClientRect();
-            return ((rect.top >= 0) && (rect.bottom < document.documentElement.clientHeight));
-        });
-        $is_finished;
-    };
-}
-
 sub scroll_and_click {
     my ($self, $selector) = @_;
     note 'DEPRECATED: scroll_and_click is deprecated. Use $element->click instead.';
-    $self->scroll_to_element($selector);
-    $self->driver->find_element($selector, 'css')->click;
+
+    my $button = $self->driver->find_element($selector, 'css');
+
+    wait_until { $button->is_displayed && $button->is_enabled };
+    wait_until { 
+        my $visible = $self->driver->execute_script(
+            qq{
+                var button = arguments[0];
+                var rect = button.getBoundingClientRect();
+                if (rect.bottom > window.innerHeight) {
+                    button.scrollIntoView({block: "center", behavior: "instant"});
+                }
+                return (rect.bottom <= window.innerHeight);
+            }, $button
+        );
+        return $visible;
+    };
+
+    $button->click;
 }
 
 1;
