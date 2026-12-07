@@ -43,6 +43,12 @@ our %EXTRA = (
                 ( NON_HEADLESS ? () : ('headless') ),
                 ( DEBUG ? ('enable-logging') : () ),
                 'window-size=1280,800', 'no-sandbox', 'disable-dev-shm-usage',
+
+                # Although selenium click method automatically scrolls window to the element, chromium doesn't 
+                # immediately jump to destination because of MT's css scroll-behavior:smooth. This setting cancels
+                # the delay.
+                'disable-smooth-scrolling',
+
                 'host-rules=MAP * '. MY_HOST,
             ],
             prefs => {
@@ -67,6 +73,12 @@ our %EXTRA = (
                 ( NON_HEADLESS ? () : ('headless') ),
                 ( DEBUG ? 'enable-logging' : () ),
                 'window-size=1280,800', 'no-sandbox', 'disable-dev-shm-usage',
+
+                # Although selenium click method automatically scrolls window to the element, chromium doesn't 
+                # immediately jump to destination because of MT's css scroll-behavior:smooth. This setting cancels
+                # the delay.
+                'disable-smooth-scrolling',
+
                 'host-rules=MAP * '. MY_HOST,
             ],
             prefs => {
@@ -434,6 +446,12 @@ sub get_browser_error_log {
             Test::More::note("<recommendation> $log->{message}");
             next;
         }
+        if ($log->{source} eq 'violation'
+            && $log->{message} =~ qr{jquery\.js}
+            && $log->{message} =~ qr{Permissions policy violation: unload is not allowed in this document\.}) {
+            Test::More::note("<violation> $log->{message}");
+            next;
+        }
         push(@filtered, $log);
     }
     return @filtered;
@@ -487,34 +505,28 @@ sub wait_until_ready {
     wait_until { $self->driver->execute_script("return document.readyState === 'complete'") };
 }
 
-sub scroll_to_element {
-    my ($self, $selector) = @_;
-    my $do_scroll = $self->driver->execute_script(qq{
-        var button = document.querySelector('$selector');
-        var rect = button.getBoundingClientRect();
-        if (!((rect.top >= 0) && (rect.bottom < document.documentElement.clientHeight))) {
-            window.scrollTo(0, rect.top + document.documentElement.scrollTop);
-            return 1;
-        } else {
-            return 0;
-        }
-    });
-
-    return unless $do_scroll;
-
-    wait_until {
-        my $is_finished = $self->driver->execute_script(qq{
-            var rect = document.querySelector('$selector').getBoundingClientRect();
-            return ((rect.top >= 0) && (rect.bottom < document.documentElement.clientHeight));
-        });
-        $is_finished;
-    };
-}
-
 sub scroll_and_click {
     my ($self, $selector) = @_;
-    $self->scroll_to_element($selector);
-    $self->driver->find_element($selector, 'css')->click;
+    note 'DEPRECATED: scroll_and_click is deprecated. Use $element->click instead.';
+
+    my $button = $self->driver->find_element($selector, 'css');
+
+    wait_until { $button->is_displayed && $button->is_enabled };
+    wait_until {
+        my $visible = $self->driver->execute_script(
+            qq{
+                var button = arguments[0];
+                var rect = button.getBoundingClientRect();
+                if (rect.bottom > window.innerHeight) {
+                    button.scrollIntoView({block: "center", behavior: "instant"});
+                }
+                return (rect.bottom <= window.innerHeight);
+            }, $button
+        );
+        return $visible;
+    };
+
+    $button->click;
 }
 
 1;
