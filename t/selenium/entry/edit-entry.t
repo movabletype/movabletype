@@ -68,7 +68,7 @@ subtest 'create new entry' => sub {
     $s->driver->send_keys_to_active_element('Type!');
     $s->screenshot('enter-content-to-rich-editor-2');
 
-    $s->scroll_and_click('#entry-publishing-widget .btn-primary');
+    $s->driver->find_element('#entry-publishing-widget .btn-primary', 'css')->click;
     $s->wait_until_ready;
 
     $s->screenshot('create-entry');

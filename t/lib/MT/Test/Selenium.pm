@@ -43,6 +43,12 @@ our %EXTRA = (
                 ( NON_HEADLESS ? () : ('headless') ),
                 ( DEBUG ? ('enable-logging') : () ),
                 'window-size=1280,800', 'no-sandbox', 'disable-dev-shm-usage',
+
+                # Although selenium click method automatically scrolls window to the element, chromium doesn't 
+                # immediately jump to destination because of MT's css scroll-behavior:smooth. This setting cancels
+                # the delay.
+                'disable-smooth-scrolling',
+
                 'host-rules=MAP * '. MY_HOST,
             ],
             prefs => {
@@ -67,6 +73,12 @@ our %EXTRA = (
                 ( NON_HEADLESS ? () : ('headless') ),
                 ( DEBUG ? 'enable-logging' : () ),
                 'window-size=1280,800', 'no-sandbox', 'disable-dev-shm-usage',
+
+                # Although selenium click method automatically scrolls window to the element, chromium doesn't 
+                # immediately jump to destination because of MT's css scroll-behavior:smooth. This setting cancels
+                # the delay.
+                'disable-smooth-scrolling',
+
                 'host-rules=MAP * '. MY_HOST,
             ],
             prefs => {
@@ -519,6 +531,7 @@ sub scroll_to_element {
 
 sub scroll_and_click {
     my ($self, $selector) = @_;
+    note 'DEPRECATED: scroll_and_click is deprecated. Use $element->click instead.';
     $self->scroll_to_element($selector);
     $self->driver->find_element($selector, 'css')->click;
 }

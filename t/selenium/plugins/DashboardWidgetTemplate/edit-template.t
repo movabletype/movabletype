@@ -47,7 +47,7 @@ subtest 'create new dashboard widget template' => sub {
     $s->driver->find_element('label[for="code-highlight-switch"]')->click;
     $s->set_value('#title', 'Dashboard Widget Test');
     $s->set_value('#text', '<form>Dashboard Widget Test</form>');
-    $s->scroll_and_click('.actions-bar .btn-primary');
+    $s->driver->find_element('.actions-bar .btn-primary', 'css')->click;
     $s->wait_until_ready;
 
     $s->screenshot('create-template');
