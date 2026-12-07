@@ -512,7 +512,7 @@ sub scroll_and_click {
     my $button = $self->driver->find_element($selector, 'css');
 
     wait_until { $button->is_displayed && $button->is_enabled };
-    wait_until { 
+    wait_until {
         my $visible = $self->driver->execute_script(
             qq{
                 var button = arguments[0];
