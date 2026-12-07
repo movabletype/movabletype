@@ -50,7 +50,7 @@ subtest 'create new dashboard widget template' => sub {
     $s->driver->find_element('.actions-bar .btn-primary', 'css')->click;
     $s->wait_until_ready;
 
-    if ($s->driver->get_title =~ qr/Movable Type/) { # XXX flacky with Chromium 158.0.8127.107
+    unless ($s->driver->get_title =~ qr/Movable Type/) { # XXX flacky with Chromium 158.0.8127.107
         note qq!Possibley occured an error "This page isn't working 127.0.0.1 didn't send any data. ERR_EMPTY_RESPONSE"!;
         note 'title: '. $s->driver->get_title;
     }
