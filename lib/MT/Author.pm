@@ -342,7 +342,7 @@ sub list_props {
             terms   => sub {
                 my $prop = shift;
                 my $app  = MT->app;
-                local $prop->{fields} = [grep { $_ ne 'name' && $_ ne 'email' } @{ $prop->{fields} }]
+                local $prop->{fields} = [grep { $_ eq 'nickname' || $_ eq 'url' } @{ $prop->{fields} }]
                     if $app->id eq 'data_api' && !$app->user->is_superuser;
                 return $prop->super(@_);
             },
