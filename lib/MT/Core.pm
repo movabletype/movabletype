@@ -1207,7 +1207,7 @@ BEGIN {
                             = MT->registry(
                             applications => cms => list_filters => $ds =>
                                 $filter_key )
-                            or die "No regacy filter";
+                            or die "No legacy filter";
                         if ( my $code = $filter->{code}
                             || MT->handler_to_coderef( $filter->{handler} ) )
                         {
