@@ -116,7 +116,6 @@ sub suite {
                     {   type   => MT::Author::AUTHOR(),
                         status => MT::Author::ACTIVE()
                     },
-                    { sort => 'name', direction => 'ascend' },
                 );
 
                 $app->user($author);
@@ -328,7 +327,6 @@ sub suite {
                     {   type   => MT::Author::AUTHOR(),
                         status => MT::Author::ACTIVE()
                     },
-                    { sort => 'name', direction => 'ascend' },
                 );
 
                 @users = grep { !$_->locked_out } @users;
