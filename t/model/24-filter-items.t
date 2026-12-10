@@ -23,6 +23,14 @@ $test_env->prepare_fixture('db');
 my $admin = MT::Author->load(1);
 my $blog  = MT::Blog->load(1);
 
+my $registry = MT->component('core')->registry('applications', 'cms');
+$registry->{list_filters}{entry}{title_a} = {
+    code => sub {
+        my ($terms) = @_;
+        $terms->{title} = 'a';
+    },
+};
+
 sub create_entry {
     my ($title) = @_;
     my $e = MT::Entry->new;
@@ -40,8 +48,6 @@ sub create_entry {
 }
 create_entry('a');
 create_entry('b');
-
-my $mt = MT->new();
 
 my @count_specs = (
     {   name       => 'pack with terms items',
@@ -293,6 +299,19 @@ my @count_specs = (
         complete => sub {
             my (undef, $objs) = @_;
             is @$objs, 1; # option is invalid, so all objects are returned
+        },
+    },
+    {
+        name       => '__common.legacy filter',
+        items      => [{
+            type => '__legacy',
+            args => { ds => 'entry', filter_key => 'title_a' },
+        }],
+        options  => { terms => {} },
+        complete => sub {
+            my (undef, $objs) = @_;
+            is @$objs, 1;
+            is $objs->[0]->title, 'a';
         },
     },
 );
