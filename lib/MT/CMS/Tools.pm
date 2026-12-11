@@ -155,7 +155,9 @@ sub recover_password {
             $head{'Content-Type'} = qq(text/plain; charset="$mail_enc");
 
             my $blog_id = $app->param('blog_id');
-            my $body    = $app->build_email(
+            $blog_id = 0 unless defined($blog_id) && $blog_id =~ m/\A[0-9]+\z/;
+
+            my $body = $app->build_email(
                 'recover-password',
                 {         link_to_login => $base
                         . $app->mt_uri
