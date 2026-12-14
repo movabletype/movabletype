@@ -116,7 +116,6 @@ sub suite {
                     {   type   => MT::Author::AUTHOR(),
                         status => MT::Author::ACTIVE()
                     },
-                    { sort => 'name', direction => 'ascend' },
                 );
 
                 $app->user($author);
@@ -240,10 +239,11 @@ sub suite {
             },
         },
         {    # Status is active.
-            path      => '/v2/users',
-            method    => 'GET',
-            params    => { status => 'Active' },
-            callbacks => [
+            path         => '/v2/users',
+            method       => 'GET',
+            is_superuser => 1,
+            params       => { status => 'Active' },
+            callbacks    => [
                 {   name  => 'data_api_pre_load_filtered_list.author',
                     count => 2,
                 },
@@ -264,26 +264,34 @@ sub suite {
             },
         },
         {    # Status is disabled.
-            path      => '/v2/users',
-            method    => 'GET',
-            params    => { status => 'Disabled' },
-            callbacks => [
+            path         => '/v2/users',
+            method       => 'GET',
+            is_superuser => 1,
+            params       => { status => 'Disabled' },
+            callbacks    => [
                 {   name  => 'data_api_pre_load_filtered_list.author',
-                    count => 1,
+                    count => 2,
                 },
             ],
             result => sub {
+                my @users = $app->model('author')->load(
+                    {   status => MT::Author::INACTIVE(),
+                        type   => MT::Author::AUTHOR(),
+                    },
+                    { sort => 'name', direction => 'ascend' },
+                );
                 return +{
-                    totalResults => 0,
-                    items        => [],
+                    totalResults => 1,
+                    items        => MT::DataAPI::Resource->from_object( \@users ),
                 };
             },
         },
         {    # Lock out.
-            path      => '/v2/users',
-            method    => 'GET',
-            params    => { lockout => 'locked_out' },
-            callbacks => [
+            path         => '/v2/users',
+            method       => 'GET',
+            is_superuser => 1,
+            params       => { lockout => 'locked_out' },
+            callbacks    => [
                 {   name  => 'data_api_pre_load_filtered_list.author',
                     count => 1,
                 },
@@ -319,7 +327,6 @@ sub suite {
                     {   type   => MT::Author::AUTHOR(),
                         status => MT::Author::ACTIVE()
                     },
-                    { sort => 'name', direction => 'ascend' },
                 );
 
                 @users = grep { !$_->locked_out } @users;
