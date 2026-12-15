@@ -299,6 +299,12 @@ cat_child1
 cat_child2
 cat_child1
 
+=== MTSubCategories glue after leaving a category content field
+--- template
+<mt:Contents content_type="ct1"><mt:ContentField content_field="cat_field"><mt:SubCategories glue="|"><mt:CategoryLabel></mt:SubCategories></mt:ContentField></mt:Contents> / <mt:SubCategories top="1" glue=","><mt:CategoryLabel></mt:SubCategories>
+--- expected
+cat_child2|cat_child1 / foo,bar,baz
+
 === MTSubCategories glue
 --- template
 <mt:SubCategories top="1" glue=" | "><mt:CategoryLabel></mt:SubCategories>
