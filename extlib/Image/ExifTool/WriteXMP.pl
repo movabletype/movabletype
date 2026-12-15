@@ -33,6 +33,9 @@ my %extendedRes = (
     'crss' => 1,
 );
 
+# namespaces to validate more completely when Validate option is used
+my %validateNS = ( tiff => 1, exif => 1, exifEX => 1 );
+
 my $rdfDesc = 'rdf:Description';
 #
 # packet/xmp/rdf headers and trailers
@@ -117,6 +120,12 @@ sub ValidateProperty($$;$)
                                 $$valLang{$langPath}{$lang} = 1;
                             }
                         }
+                    }
+                    if ($$propList[-1] =~ /^(\w+):(\w+)/ and $validateNS{$1} or
+                        $$propList[-1] eq 'rdf:li' and $$propList[-3] =~ /^(\w+):(\w+)/ and $validateNS{$1})
+                    {
+                        my $tbl = GetTagTable("Image::ExifTool::XMP::$1");
+                        $et->Warn("Non-standard XMP property: $1:$2") if $tbl and not $$tbl{$2};
                     }
                     my $xmpValidate = $$et{XmpValidate};
                     my $path = join('/', @$propList[3..$#$propList]);
@@ -781,6 +790,18 @@ sub WriteXMP($$;$)
     my %compact = ( %{$$et{OPTIONS}{Compact}} ); # (make a copy so we can change settings)
     my $dirLen = $$dirInfo{DirLen};
     $dirLen = length($$dataPt) if not defined $dirLen and $dataPt;
+
+    # avoid writing XMP in non-standard location when StrictXMP option is set
+    if ($stdPath{$$et{FILE_TYPE}}) {
+        my $path = join '-', @{$$et{PATH}};
+        if ($path ne $stdPath{$$et{FILE_TYPE}}) {
+            if ($$et{OPTIONS}{StrictXMP}) {
+                $et->Warn("Not editing non-standard XMP at $path");
+                return undef;
+            }
+            $et->Warn("Editing non-standard XMP at $path");
+        }
+    }
 #
 # extract existing XMP information into %capture hash
 #
@@ -883,7 +904,7 @@ sub WriteXMP($$;$)
         grep m{^http://ns.exiftool.(?:ca|org)/}, values %nsUsed))
     {
         my $del = $$et{DEL_GROUP};
-        my $path;
+        my $path;   # (property path)
         foreach $path (keys %capture) {
             my @propList = split('/',$path); # get property list
             my ($tag, $ns) = GetXMPTagID(\@propList);

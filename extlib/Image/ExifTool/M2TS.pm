@@ -32,7 +32,7 @@ use strict;
 use vars qw($VERSION);
 use Image::ExifTool qw(:DataAccess :Utils);
 
-$VERSION = '1.33';
+$VERSION = '1.38';
 
 # program map table "stream_type" lookup (ref 6/1/9)
 my %streamType = (
@@ -300,11 +300,11 @@ sub ParsePID($$$$$)
     if ($type == 0x01 or $type == 0x02) {
         # MPEG-1/MPEG-2 Video
         require Image::ExifTool::MPEG;
-        Image::ExifTool::MPEG::ParseMPEGAudioVideo($et, $dataPt);
+        Image::ExifTool::MPEG::ParseMPEGAudioVideo($et, $dataPt) or $more = 1;
     } elsif ($type == 0x03 or $type == 0x04) {
         # MPEG-1/MPEG-2 Audio
         require Image::ExifTool::MPEG;
-        Image::ExifTool::MPEG::ParseMPEGAudio($et, $dataPt);
+        Image::ExifTool::MPEG::ParseMPEGAudio($et, $dataPt) or $more = 1;
     } elsif ($type == 6 and $pid == 0x0300) {
         # LIGOGPSINFO
         # unknown dashcam (../testpics/gps_video/Wrong Way pass.ts, 160 bytes, not fuzzed)
@@ -315,6 +315,29 @@ sub ParsePID($$$$$)
             Image::ExifTool::LigoGPS::ProcessLigoGPS($et, \%dirInfo, $tbl, length($$dataPt)!=200);
             $$et{FoundGoodGPS} = 1;
             $more = 1;
+        } elsif ($$dataPt =~ m(^Viidure(20\d{2})/(\d{2})/(\d{2}) (\d{2}:\d{2}:\d{2}) ([NS]):(\S+) ([EW]):(\S+) (\S+) km/h (\S+) (\S+) (\S+) x:(\S+) y:(\S+) z:(\S+))s) {
+            # (Innovv N2 dashcam)
+            # 0000: 56 69 69 64 75 72 65 32 30 32 36 2f 30 34 2f 31 [Viidure2026/04/1]
+            # 0010: 36 20 30 31 3a 30 31 3a 30 32 20 4e 3a 34 32 2e [6 01:01:02 N:42.]
+            # 0020: 32 31 31 34 32 34 20 57 3a 38 38 2e 33 32 30 39 [211424 W:88.3209]
+            # 0030: 37 35 20 38 39 2e 31 20 6b 6d 2f 68 20 32 36 37 [75 89.1 km/h 267]
+            # 0040: 2e 33 38 20 32 33 37 2e 38 30 20 31 30 20 78 3a [.38 237.80 10 x:]
+            # 0050: 2d 30 2e 30 30 31 20 79 3a 2d 30 2e 30 30 31 20 [-0.001 y:-0.001 ]
+            # 0060: 7a 3a 2d 30 2e 30 30 31 00 00 00 00 00 00 00 00 [z:-0.001........]
+            my $tbl = GetTagTable('Image::ExifTool::QuickTime::Stream');
+            $$et{DOC_NUM} = ++$$et{DOC_COUNT};
+            my $time = "$1:$2:$3 $4Z";
+            $et->HandleTag($tbl, 'GPSDateTime',  $time);
+            $et->HandleTag($tbl, 'GPSLatitude',  $6 * (($5 eq 'S') ? -1 : 1));
+            $et->HandleTag($tbl, 'GPSLongitude', $8 * (($7 eq 'W') ? -1 : 1));
+            $et->HandleTag($tbl, 'GPSSpeed',     $9);
+            $et->HandleTag($tbl, 'GPSTrack',     $10);
+            $et->HandleTag($tbl, 'GPSAltitude',  $11);
+            # (not sure what $12 is -- was a constant "10" in my sample)
+            $et->HandleTag($tbl, 'Accelerometer',"$13 $14 $15");
+            $$et{FoundGoodGPS} = 1;
+            $more = 1;
+            delete $$et{DOC_NUM};
         }
     } elsif ($type == 0x1b) {
         # H.264 Video
@@ -329,24 +352,28 @@ sub ParsePID($$$$$)
     } elsif ($type == 0x81 or $type == 0x87 or $type == 0x91) {
         # AC-3 audio
         ParseAC3Audio($et, $dataPt);
-    } elsif ($type == 0x15) {
-        # packetized metadata (look for MISB code starting after 5-byte header)
-        if ($$dataPt =~ /^.{5}\x06\x0e\x2b\x34/s) {
-            $more = Image::ExifTool::MISB::ParseMISB($et, $dataPt, GetTagTable('Image::ExifTool::MISB::Main'));
+    } elsif ($type == 0x06 or $type == 0x15) {
+        # packetized metadata (look for MISB code, possibly starting after 5-byte header)
+        if ($$dataPt =~ /^(.{5})?\x06\x0e\x2b\x34/s) {
+            my $tbl = GetTagTable('Image::ExifTool::MISB::Main');
+            my $start = $1 ? 5 : 0;
+            $more = Image::ExifTool::MISB::ParseMISB($et, $dataPt, $tbl, $start);
             if (not $$et{OPTIONS}{ExtractEmbedded}) {
                 $more = 0;  # extract from only the first packet unless ExtractEmbedded is used
+                $et->Warn('Use the ExtractEmbedded option to extract all timed metadata',7);
             } elsif ($$et{OPTIONS}{ExtractEmbedded} > 2) {
-                $more = 1;  # read past unknown 0x15 packets if ExtractEmbedded > 2
+                $more = 1;  # read past unknown packets if ExtractEmbedded > 2
             }
         }
 # still have a lot of questions about how to decode this...
 # (see https://exiftool.org/forum/index.php?topic=16486 and ../testpics/gps_video/forum16486.ts)
-#    } elsif ($type == 6) {
-#        my @a = unpack('x17x2NNx2nx2nx2nx2Cx2a4x2a5x2Nx2Nx2nx2Nx2Nx2Nx2nx2nx2Nx2nx2n', $$dataPt . "        ");
-#        my $hi = shift @a;
-#        $a[0] = Image::ExifTool::ConvertUnixTime(($a[0] + $hi * 4294967296) * 1e-6, undef, 6);
-#        print "@a\n";
-#        $more = 1;
+#       } elsif ($type == 6) {
+#           my @a = unpack('x17x2NNx2nx2nx2nx2Cx2a4x2a5x2Nx2Nx2nx2Nx2Nx2Nx2nx2nx2Nx2nx2n', $$dataPt . "        ");
+#           my $hi = shift @a;
+#           $a[0] = Image::ExifTool::ConvertUnixTime(($a[0] + $hi * 4294967296) * 1e-6, undef, 6);
+#           print "@a\n";
+#           $more = 1;
+#       }
     } elsif ($type < 0) {
         if ($$dataPt =~ /^(.{164})?(.{24})A[NS][EW]/s) {
             # (Blueskysea B4K, Novatek NT96670)
@@ -559,44 +586,39 @@ sub ProcessM2TS($$)
 {
     my ($et, $dirInfo) = @_;
     my $raf = $$dirInfo{RAF};
-    my ($buff, $j, $eof, $pLen, $readSize);
+    my ($buff, $start, $tcLen, $j, $eof, $pLen, $readSize);
     my (%pmt, %pidType, %data, %sectLen, %packLen, %fromStart);
     my ($startTime, $endTime, $fwdTime, $backScan, $maxBack);
     my $verbose = $et->Options('Verbose');
     my $out = $et->Options('TextOut');
 
-    # read enough to guarantee 2 sync bytes
-    return 0 unless $raf->Read($buff, 383) == 383;
-    # test for magic number (sync byte is the only thing we can safely check)
-    return 0 unless $buff =~ /^(.{0,190}?)\x47(.{187}|.{191})\x47/s;
-    my $tcLen = length($2) - 187; # (length of timecode = 0 or 4 bytes)
-    my $start = length($1) - $tcLen;
-    # we may need to try the validation twice to handle the edge case
-    # where the first byte of a timecode is 0x47 and we were fooled
-    # into thinking there was no timecode
-Try: for (;;) {
-        $start += 192 if $start < 0; # (if all or part of first timecode was missing)
-        $pLen = 188 + $tcLen;
-        $readSize = 64 * $pLen;      # size of our read buffer
-        $raf->Seek($start, 0);       # rewind to start
-        $raf->Read($buff, $readSize) >= $pLen * 4 or return 0;  # require at least 4 packets
-        # validate the sync byte in the next 3 packets
-        for ($j=1; $j<4; ++$j) {
-            next if substr($buff, $tcLen + $pLen * $j, 1) eq 'G'; # (0x47)
-            return 0 if $tcLen;
-            $tcLen = 4;
-            $start -= 4;
-            next Try;
-        }
-        last;   # success!
+    # read enough to guarantee 4 full packets
+    return 0 unless $raf->Read($buff, 768) == 768;
+    # validate the first 4 packet sync bytes
+    my $tmp = substr($buff, 0, 192);
+    for (;;) {
+        $tmp =~ /\x47/g or return 0;
+        $start = pos($tmp) - 1;
+        $buff =~ /^.{$start}\x47.{191}\x47.{191}\x47.{191}\x47/s and $tcLen = 4, last;
+        $buff =~ /^.{$start}\x47.{187}\x47.{187}\x47.{187}\x47/s and $tcLen = 0, last;
     }
+    # handle the case where all 4 of the first timecodes contained 0x47 in the same location
+    if ($tcLen == 4 and $buff =~ /^.{$start}(.{1,4})\x47.{191}\x47.{191}\x47.{191}\x47/s) {
+        $start += length $1;
+    }
+    $start -= $tcLen;
+    $start += 192 if $start < 0; # (if all or part of first timecode was missing)
+    $pLen = 188 + $tcLen;
+    $readSize = 64 * $pLen;      # size of our read buffer
+    $raf->Seek($start, 0);       # rewind to start
+    $raf->Read($buff, $readSize) >= $pLen * 4 or return 0;  # require at least 4 packets
     # (use M2T instead of M2TS just as an indicator that there is no timecode)
     $et->SetFileType($tcLen ? 'M2TS' : 'M2T');
     $et->Warn("File doesn't begin with the start of a packet") if $start;
     SetByteOrder('MM');
     my $tagTablePtr = GetTagTable('Image::ExifTool::M2TS::Main');
 
-    # PID lookup strings (will add to this with entries from program map table)
+    # PID lookup strings (will add to this with entries from program map table(s))
     my %pidName = (
         0 => 'Program Association Table',
         1 => 'Conditional Access Table',
@@ -728,7 +750,7 @@ Try: for (;;) {
         # or if we are just looking for the last timestamp
         next unless $payload_data_exists and not defined $backScan;
 
-       # decode payload data
+        # decode payload data
         if ($pid == 0 or            # program association table
             defined $pmt{$pid})     # program map table(s)
         {
@@ -854,10 +876,12 @@ Try: for (;;) {
                         last if $j + $descriptor_length > $es_info_length;
                         my $desc = substr($buf2, $pos+$j, $descriptor_length);
                         $j += $descriptor_length;
+                        # interested in any stream with a 'KLVA' descriptor
+                        $needPID{$elementary_pid} = 1 if $desc eq 'KLVA' and not $didPID{$elementary_pid};
                         if ($verbose > 1) {
                             my $dstr = $desc;
                             $dstr =~ s/([\x00-\x1f\x7f-\xff])/sprintf("\\x%.2x",ord $1)/eg;
-                            printf $out "    ES Descriptor: Type=0x%.2x \"$dstr\"\n", $descriptor_tag;
+                            printf $out "    ES Descriptor: Type=0x%.2x \"%s\"\n", $descriptor_tag, $dstr;
                         }
                         # parse type-specific descriptor information (once)
                         unless ($didPID{$pid}) {
@@ -992,7 +1016,7 @@ Try: for (;;) {
     # look for LIGOGPSINFO trailer
     if ($et->Options('ExtractEmbedded') and
         $raf->Seek(-8, 2) and $raf->Read($buff, 8) == 8 and
-        $buff =~ /^&&&&/)
+        $buff =~ /^(&&&&|####)/)
     {
         my $len = unpack('x4N', $buff);
         if ($len < $raf->Tell() and $raf->Seek(-$len, 2) and $raf->Read($buff,$len) == $len) {
