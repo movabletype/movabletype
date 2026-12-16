@@ -1,6 +1,6 @@
 <?php
 function smarty_block_mtsubcategories($args, $content, &$ctx, &$repeat) {
-    $localvars = array('subCatTokens', 'subCatsSortOrder', 'subCatsSortBy', 'subCatsSortMethod', '__categories', 'inside_mt_categories', '_subcats_counter', 'entries', 'subCatIsFirst', 'subCatIsLast', 'category','current_archive_type', 'subFolderHead', 'subFolderFoot');
+    $localvars = array('subCatTokens', 'subCatsSortOrder', 'subCatsSortBy', 'subCatsSortMethod', 'subCatsGlue', '__categories', 'inside_mt_categories', '_subcats_counter', '_subcats_has_output', 'entries', 'subCatIsFirst', 'subCatIsLast', 'category','current_archive_type', 'subFolderHead', 'subFolderFoot');
     if (!isset($content)) {
         $ctx->localize($localvars);
         $token_fn = $args['token_fn'];
@@ -94,12 +94,21 @@ function smarty_block_mtsubcategories($args, $content, &$ctx, &$repeat) {
         $ctx->stash('subCatsSortOrder', $sort_order);
         $ctx->stash('subCatsSortBy', $sort_by);
         $ctx->stash('subCatsSortMethod', $sort_method);
+        $ctx->stash('subCatsGlue', isset($args['glue']) ? $args['glue'] : null);
         $ctx->stash('_subcats_counter', 0);
+        $ctx->stash('_subcats_has_output', false);
         $count = 0;
     } else {
         # Init variables
         $cats = $ctx->stash('__categories');
         $count = $ctx->stash('_subcats_counter');
+        if (strlen($content)) {
+            $glue = $ctx->stash('subCatsGlue');
+            if (isset($glue) && $ctx->stash('_subcats_has_output')) {
+                $content = $glue . $content;
+            }
+            $ctx->stash('_subcats_has_output', true);
+        }
     }
 
     # Loop through the immediate children (or the current cat,

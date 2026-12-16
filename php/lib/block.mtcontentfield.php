@@ -12,7 +12,7 @@ function smarty_block_mtcontentfield($args, $res, &$ctx, &$repeat) {
             '_content_field_counter','_content_field_counter_max','_content_field_values', '_content_field_data',
             'Tag','tag_count','tag_content_count',
             '_assets',
-            'category','entries','contents','category_count','blog_id','blog',
+            'category','category_set_id','entries','contents','category_count','blog_id','blog',
             'parent_content','parent_content_type','content','content_type','contents',
             'conditional','else_content',
             'content_field_value', '_contents_counter', '_contents_limit',

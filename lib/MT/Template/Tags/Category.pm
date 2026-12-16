@@ -686,6 +686,10 @@ category attribute with square brackets:
 
 =item * glue
 
+An optional string inserted between non-empty outputs. When used with
+L<SubCatsRecurse>, the same string separates sibling outputs at each level;
+it does not separate a parent from its children.
+
 =item * category_set_id
 
     If specified, categories of specified category set will be output.
@@ -708,6 +712,7 @@ sub _hdlr_sub_categories {
     my $builder = $ctx->stash('builder');
     my $tokens  = $ctx->stash('tokens');
     my $blog_id = $ctx->stash('blog_id');
+    my $glue    = $args->{glue};
 
     # Do we want the current category?
     my $include_current = $args->{include_current};
@@ -829,6 +834,7 @@ sub _hdlr_sub_categories {
     local $ctx->{__stash}{'subCatsSortOrder'}  = $sort_order;
     local $ctx->{__stash}{'subCatsSortMethod'} = $sort_method;
     local $ctx->{__stash}{'subCatsSortBy'}     = $sort_by;
+    local $ctx->{__stash}{'subCatsGlue'}       = $glue;
 
     MT::Meta::Proxy->bulk_load_meta_objects($cats);
 
@@ -869,6 +875,7 @@ sub _hdlr_sub_categories {
         defined( my $out = $builder->build( $ctx, $tokens, $cond ) )
             or return $ctx->error( $ctx->errstr );
 
+        $res .= $glue if defined $glue && length($res) && length($out);
         $res .= $out;
         $count++;
     }
@@ -1902,6 +1909,7 @@ sub _hdlr_sub_cats_recurse {
     my $sort_method = $ctx->stash('subCatsSortMethod');
     my $sort_order  = $ctx->stash('subCatsSortOrder');
     my $sort_by     = $ctx->stash('subCatsSortBy') || 'user_custom';
+    my $glue        = $ctx->stash('subCatsGlue');
     $sort_by = 'user_custom'
         if 'user_custom' ne $sort_by && !$class->has_column($sort_by);
     $sort_by ||= 'user_custom';
@@ -1979,6 +1987,7 @@ sub _hdlr_sub_cats_recurse {
         defined( my $out = $builder->build( $ctx, $tokens ) )
             or return $ctx->error( $ctx->errstr );
 
+        $res .= $glue if defined $glue && length($res) && length($out);
         $res .= $out;
         $count++;
     }
