@@ -21,6 +21,12 @@ sub pre_load_filtered_list {
 
     unless ( $user && $user->is_superuser ) {
         $terms->{status} = MT::Author::ACTIVE();
+
+        my $sort_by = $opts->{sort_by} || '';
+        if ($sort_by eq 'name' || $sort_by eq 'email') {
+            delete $opts->{sort_by};
+            delete $opts->{sort_order};
+        }
     }
 }
 
