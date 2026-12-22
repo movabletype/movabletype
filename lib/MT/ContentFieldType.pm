@@ -361,6 +361,7 @@ sub _time_registry {
             '$Core::MT::ContentFieldType::Common::ss_validator_datetime',
         list_props => {
             time_only => {
+                base => '__virtual.base',
                 filter_tmpl =>
                     '$Core::MT::ContentFieldType::Time::filter_tmpl',
                 html      => '$Core::MT::ContentFieldType::Time::html',
@@ -411,6 +412,9 @@ sub _select_box_registry {
             '$Core::MT::ContentFieldType::Common::search_handler_multiple',
         list_props => {
             select_box => {
+                base => '__virtual.base',
+                validate_item =>
+                    '$Core::MT::ContentFieldType::Common::validate_item_multiple',
                 filter_tmpl =>
                     '$Core::MT::ContentFieldType::Common::filter_tmpl_multiple',
                 html => '$Core::MT::ContentFieldType::Common::html_multiple',
@@ -461,6 +465,9 @@ sub _radio_button_registry {
             '$Core::MT::ContentFieldType::Common::search_handler_multiple',
         list_props => {
             radio_button => {
+                base => '__virtual.base',
+                validate_item =>
+                    '$Core::MT::ContentFieldType::Common::validate_item_multiple',
                 filter_tmpl =>
                     '$Core::MT::ContentFieldType::Common::filter_tmpl_multiple',
                 html => '$Core::MT::ContentFieldType::Common::html_multiple',
@@ -510,6 +517,9 @@ sub _checkboxes_registry {
             '$Core::MT::ContentFieldType::Common::search_handler_multiple',
         list_props => {
             checkboxes => {
+                base => '__virtual.base',
+                validate_item =>
+                    '$Core::MT::ContentFieldType::Common::validate_item_multiple',
                 filter_tmpl =>
                     '$Core::MT::ContentFieldType::Common::filter_tmpl_multiple',
                 html => '$Core::MT::ContentFieldType::Common::html_multiple',
@@ -569,6 +579,9 @@ sub _asset_registry {
             '$Core::MT::ContentFieldType::Asset::site_data_import_handler',
         list_props => {
             asset => {
+                base => '__virtual.base',
+                validate_item =>
+                    '$Core::MT::ContentFieldType::Common::validate_item_multiple',
                 filter_tmpl =>
                     '$Core::MT::ContentFieldType::Common::filter_tmpl_multiple',
                 html => '$Core::MT::ContentFieldType::Asset::html',
@@ -687,6 +700,9 @@ sub _audio_registry {
             '$Core::MT::ContentFieldType::Asset::site_data_import_handler',
         list_props => {
             asset_audio => {
+                base => '__virtual.base',
+                validate_item =>
+                    '$Core::MT::ContentFieldType::Common::validate_item_multiple',
                 filter_tmpl =>
                     '$Core::MT::ContentFieldType::Common::filter_tmpl_multiple',
                 html => '$Core::MT::ContentFieldType::Asset::html',
@@ -803,6 +819,9 @@ sub _video_registry {
             '$Core::MT::ContentFieldType::Asset::site_data_import_handler',
         list_props => {
             asset_video => {
+                base => '__virtual.base',
+                validate_item =>
+                    '$Core::MT::ContentFieldType::Common::validate_item_multiple',
                 filter_tmpl =>
                     '$Core::MT::ContentFieldType::Common::filter_tmpl_multiple',
                 html => '$Core::MT::ContentFieldType::Asset::html',
@@ -920,6 +939,9 @@ sub _image_registry {
             '$Core::MT::ContentFieldType::Asset::site_data_import_handler',
         list_props => {
             asset_image => {
+                base => '__virtual.base',
+                validate_item =>
+                    '$Core::MT::ContentFieldType::Common::validate_item_multiple',
                 filter_tmpl =>
                     '$Core::MT::ContentFieldType::Common::filter_tmpl_multiple',
                 html => '$Core::MT::ContentFieldType::Asset::html',

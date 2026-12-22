@@ -49,7 +49,7 @@ use Image::ExifTool qw(:DataAccess :Utils);
 use Image::ExifTool::Exif;
 use Image::ExifTool::GPS;
 
-$VERSION = '3.33';
+$VERSION = '3.41';
 
 sub ProcessMOV($$;$);
 sub ProcessKeys($$$);
@@ -60,9 +60,9 @@ sub ProcessSampleDesc($$$);
 sub ProcessHybrid($$$);
 sub ProcessRights($$$);
 sub ProcessNextbase($$$);
-sub Process_mrlh($$$);
-sub Process_mrlv($$$);
-sub Process_mrld($$$);
+sub Process_mrlh($$$); # (in GM.pm)
+sub Process_mrlv($$$); # (in GM.pm)
+sub Process_mrld($$$); # (in GM.pm)
 # ++vvvvvvvvvvvv++ (in QuickTimeStream.pl)
 sub Process_mebx($$$);
 sub Process_3gf($$$);
@@ -82,6 +82,7 @@ sub ParseItemLocation($$);
 sub ParseContentDescribes($$);
 sub ParseItemInfoEntry($$);
 sub ParseItemPropAssoc($$);
+sub ParseAlternatives($$);
 sub FixWrongFormat($);
 sub GetMatrixStructure($$);
 sub ConvertISO6709($);
@@ -227,9 +228,14 @@ my %ftypLookup = (
     'heic' => 'High Efficiency Image Format HEVC still image (.HEIC)', # image/heic
     'hevc' => 'High Efficiency Image Format HEVC sequence (.HEICS)', # image/heic-sequence
     'mif1' => 'High Efficiency Image Format still image (.HEIF)', # image/heif
+    'mif3' => 'Multi-Image Format v3', # image/heif or image/avif
     'msf1' => 'High Efficiency Image Format sequence (.HEIFS)', # image/heif-sequence
+    'msf3' => 'Multi-Sequence Format v3', # AVIF,AVIFS,HEIF,HEIFS
     'heix' => 'High Efficiency Image Format still image (.HEIF)', # image/heif (ref PH, Canon 1DXmkIII)
     'avif' => 'AV1 Image File Format (.AVIF)', # image/avif
+    'avis' => 'AV1 Image Sequence (.AVIF)', # image/avif
+    'avio' => 'AV1 Intra-Only Image (.AVIF)', # image/avif
+    'miaf' => 'Multi-Image Application Format (.AVIF)', # image/avif
     'crx ' => 'Canon Raw (.CRX)', #PH (CR3 or CRM; use Canon CompressorVersion to decide)
 );
 
@@ -613,8 +619,25 @@ my %userDefined = (
             Name => 'CanonSkip',
             Condition => '$$valPt =~ /^\0.{3}(CNDB|CNCV|CNMN|CNFV|CNTH|CNDM)/s',
             SubDirectory => { TagTable => 'Image::ExifTool::Canon::Skip' },
-        },
-        {
+        },{
+            Name => 'SkipInfoBE', # (found in 70mai Pro Plus+ MP4 videos)
+            # (look for something that looks like a QuickTime atom header)
+            Condition => '$$valPt =~ /^\0[\0-\x08]..[a-zA-Z ]{4}/s',
+            SubDirectory => { TagTable => 'Image::ExifTool::QuickTime::SkipInfo' },
+        },{
+            Name => 'SkipInfoLE', # (found in some other 70mai videos)
+            # (look for RIFF-format chunks starting at offset 32)
+            Condition => q{
+                $$valPt =~ /^.{32}[a-zA-Z ]{4}..[\0-\x08]\0/s and
+                require Image::ExifTool::RIFF
+            },
+            SubDirectory => {
+                TagTable => 'Image::ExifTool::QuickTime::SkipInfo',
+                ProcessProc => 'Image::ExifTool::RIFF::ProcessChunks',
+                Start => 32,
+                ByteOrder => 'Little-endian',
+            },
+        },{
             Name => 'PreviewImage', # (found in  DuDuBell M1 dashcam MOV files)
             Groups => { 2 => 'Preview' },
             Condition => '$$valPt =~ /^.{12}\xff\xd8\xff/',
@@ -624,22 +647,14 @@ my %userDefined = (
                 return undef unless length($val) >= $len + 12;
                 return substr($val, 12, $len);
             },
-        },
-        {
-            Name => 'SkipInfo', # (found in 70mai Pro Plus+ MP4 videos)
-            # (look for something that looks like a QuickTime atom header)
-            Condition => '$$valPt =~ /^\0[\0-\x04]..[a-zA-Z ]{4}/s',
-            SubDirectory => { TagTable => 'Image::ExifTool::QuickTime::SkipInfo' },
-        },
-        {
+        },{
             Name => 'LigoGPSInfo',
             Condition => '$$valPt =~ /^LIGOGPSINFO\0/ and $$self{OPTIONS}{ExtractEmbedded}',
             SubDirectory => {
                 TagTable => 'Image::ExifTool::QuickTime::Stream',
                 ProcessProc => 'Image::ExifTool::LigoGPS::ProcessLigoGPS',
             },
-        },
-        {
+        },{
             Name => 'Skip',
             RawConv => q{
                 if ($val =~ /^LIGOGPSINFO\0/) {
@@ -695,6 +710,10 @@ my %userDefined = (
         Name  => 'MediaDataOffset',
         RawConv => '$$self{MediaDataOffset} = $val',
     },
+    mini => {
+        Name => 'Mini',
+        SubDirectory => { TagTable => 'Image::ExifTool::Mini::Main' },
+    },
     junk => { Unknown => 1, Binary => 1 }, #8
     uuid => [
         { #9 (MP4 files)
@@ -746,6 +765,16 @@ my %userDefined = (
                 $self->Warn('Use the ExtractEmbedded option to decode timed SensorData',3);
                 return \$val;
             },
+        },
+        { #PH (Android dual-file live photo)
+            Name => 'UUID-Vivo',
+            WriteLast => 1, # MUST come last for phone to recognize it as a live photo pair
+            Condition => '$$valPt=~/^vivoMediaExtInfo/',
+            SubDirectory => {
+                TagTable => 'Image::ExifTool::Vivo::Main',
+                DirName => 'VivoInfo',
+                Start => 20,
+            },            
         },
         { #https://c2pa.org/specifications/
             Name => 'JUMBF',
@@ -963,6 +992,7 @@ my %userDefined = (
     },
     sefd => {
         Name => 'SamsungTrailer',
+        WriteLast => 2, # must come after mdat _and_ mpvd
         SubDirectory => { TagTable => 'Image::ExifTool::Samsung::Trailer' },
     },
     # 'samn'? - seen in Vantrue N2S sample video
@@ -1010,7 +1040,7 @@ my %userDefined = (
     },
 );
 
-# stuff seen in 'skip' atom (70mai Pro Plus+ MP4 videos)
+# stuff seen in 'skip' atom (70mai Pro Plus+ MP4 videos, and other models)
 %Image::ExifTool::QuickTime::SkipInfo = (
     PROCESS_PROC => \&ProcessMOV,
     GROUPS => { 2 => 'Video' },
@@ -1020,6 +1050,12 @@ my %userDefined = (
         Name => 'ThumbnailImage',
         Groups => { 2 => 'Preview' },
         Binary => 1,
+    },
+    tima => {
+        Name => 'Duration',
+        Format => 'int32u',
+        Priority => 0,
+        PrintConv => 'ConvertDuration($val)',
     },
 );
 
@@ -1032,13 +1068,21 @@ my %userDefined = (
     0 => {
         Name => 'MajorBrand',
         Format => 'undef[4]',
+        RawConv => '$$self{MajorBrand} = $val',
         PrintConv => \%ftypLookup,
     },
-    1 => {
+    1 => [{
         Name => 'MinorVersion',
+        Condition => '$$self{MajorBrand} !~ /^(mif3|msf3)$/ or $$valPt !~ /^[a-z0-9]{4}$/i',
         Format => 'undef[4]',
         ValueConv => 'sprintf("%x.%x.%x", unpack("nCC", $val))',
-    },
+    },{
+        # mif3/msf3 puts CompatibleBrand in the place of MinorVersion! (grrr)
+        Name => 'CompatibleBrand',
+        Format => 'undef[4]',
+        # "MIF3/MSF3" aren't extensions, but use as a file type anyway
+        RawConv => '$self->OverrideFileType(uc($$self{MajorBrand}),"image/$val",uc($val)); $val',
+    }],
     2 => {
         Name => 'CompatibleBrands',
         Format => 'undef[$size-8]',
@@ -1099,6 +1143,69 @@ my %userDefined = (
     },
 );
 
+# 'vexu' atom information
+%Image::ExifTool::QuickTime::vexu = (
+    PROCESS_PROC => \&ProcessMOV,
+    GROUPS => { 2 => 'Video' },
+    eyes => {
+        Name => 'Eyes',
+        SubDirectory => { TagTable => 'Image::ExifTool::QuickTime::eyes' },
+    },
+    proj => {
+        Name => 'Projection',
+        SubDirectory => { TagTable => 'Image::ExifTool::QuickTime::proj' },
+    },
+);
+
+# 'eyes' atom information
+%Image::ExifTool::QuickTime::eyes = (
+    PROCESS_PROC => \&ProcessMOV,
+    GROUPS => { 2 => 'Video' },
+    stri => {
+        Name => 'StereoInfo',
+        Format => 'undef',
+        RawConv => '$val =~ /^.{4}(.)$/ ? ord($1) : undef', # (skip version number)
+        PrintConv => { BITMASK => {
+            0 => 'Has left eye',
+            1 => 'Has right eye',
+            2 => 'Has additional views',
+            3 => 'Eye views reversed',
+        }},
+    },
+    cams => {
+        Name => 'StereoCameraSystem',
+        SubDirectory => { TagTable => 'Image::ExifTool::QuickTime::cams' },
+    },
+    cmfy => {
+        Name => 'StereoComfort',
+        SubDirectory => { TagTable => 'Image::ExifTool::QuickTime::cmfy' },
+    },
+);
+
+# 'cams' atom information
+%Image::ExifTool::QuickTime::cams = (
+    PROCESS_PROC => \&ProcessMOV,
+    GROUPS => { 2 => 'Video' },
+    blin => {
+        Name => 'Baseline',
+        Notes => 'distance between stereo eyes',
+        RawConv => 'length($val) == 8 ? Get32u(\$val, 4) : undef',
+        ValueConv => '$val / 1000',
+        PrintConv => '"$val mm"',
+    },
+);
+
+# 'cmfy' atom information
+%Image::ExifTool::QuickTime::cmfy = (
+    PROCESS_PROC => \&ProcessMOV,
+    GROUPS => { 2 => 'Video' },
+    dadj => {
+        Name => 'DisparityAdjustment',
+        RawConv => 'length($val) == 8 ? Get32s(\$val, 4) : undef',
+        ValueConv => '$val / 10000',
+    },
+);
+
 # 'proj' atom information (ref https://github.com/google/spatial-media/blob/master/docs/spherical-video-v2-rfc.md)
 %Image::ExifTool::QuickTime::proj = (
     PROCESS_PROC => \&ProcessMOV,
@@ -1116,6 +1223,17 @@ my %userDefined = (
         SubDirectory => { TagTable => 'Image::ExifTool::QuickTime::equi' },
     },
     # mshp - MeshProjection (P.I.T.A. to decode, for not much reward, see ref)
+    prji => {
+        Name => 'ProjectionInfo',
+        ValueConv => 'length($val) == 8 ? substr($val,4) : undef',
+        PrintConv => {
+            rect => 'Rectilinear',
+            equi => 'Equirectangular',
+            hequ => 'Half Equirectangular',
+            fish => 'Fisheye Lens',
+            prim => 'Parametric Immersive',
+        },
+    },
 );
 
 # 'prhd' atom information (ref https://github.com/google/spatial-media/blob/master/docs/spherical-video-v2-rfc.md)
@@ -2150,6 +2268,7 @@ my %userDefined = (
     "\xa9dji" => { Name => 'UserData_dji', Format => 'undef', Binary => 1, Unknown => 1, Hidden => 1 },
     "\xa9res" => { Name => 'UserData_res', Format => 'undef', Binary => 1, Unknown => 1, Hidden => 1 },
     "\xa9uid" => { Name => 'UserData_uid', Format => 'undef', Binary => 1, Unknown => 1, Hidden => 1 },
+    "\xa9mdt" => { Name => 'UserData_mdt', Format => 'undef', Binary => 1, Unknown => 1, Hidden => 1 },
     "\xa9mdl" => {
         Name => 'Model',
         Notes => 'non-standard-format DJI tag',
@@ -2502,6 +2621,7 @@ my %userDefined = (
         },
         Binary => 1,
     },
+    # mcrc - 12 bytes "e7 bb 0c a9 00 00 00 00 07 86 66 a4" (Insta360 X6)
     # ---- Nextbase ----
     info => 'FirmwareVersion',
    'time' => {
@@ -2923,18 +3043,37 @@ my %userDefined = (
         },
     ],
     grpl => {
-        Name => 'Unknown_grpl',
-        SubDirectory => { TagTable => 'Image::ExifTool::QuickTime::grpl' },
+        Name => 'GroupsList',
+        SubDirectory => { TagTable => 'Image::ExifTool::QuickTime::GroupsList' },
     },
     # ctry - country list (ref 29)
     # lang - language list (ref 29)
 );
 
-# unknown grpl container
-%Image::ExifTool::QuickTime::grpl = (
+# Groups List container
+%Image::ExifTool::QuickTime::GroupsList = (
     PROCESS_PROC => \&ProcessMOV,
     GROUPS => { 2 => 'Video' },
-    # altr - seen "00 00 00 00 00 00 00 41 00 00 00 02 00 00 00 42 00 00 00 2e"
+    ster => {
+        Name => 'StereoImage',
+        SubDirectory => { TagTable => 'Image::ExifTool::QuickTime::StereoImage' },
+    },
+    altr => {
+        Name => 'Alternatives',
+        RawConv => \&ParseAlternatives,
+        Notes => 'parsed in verbose mode, but not extracted as a tag',
+    },
+);
+
+# Stereo image info
+%Image::ExifTool::QuickTime::StereoImage = (
+    PROCESS_PROC => \&Image::ExifTool::ProcessBinaryData,
+    GROUPS => { 2 => 'Video' },
+    FORMAT => 'int32u',
+    1 => 'StereoImageGroupID',
+    2 => 'StereoImageEntities',
+    3 => 'StereoImageLeftID',
+    4 => 'StereoImageRightID',
 );
 
 # additional metadata container (ref ISO14496-12:2015)
@@ -6617,6 +6756,7 @@ my %userDefined = (
     # found in DJI Osmo Action4 video
     tnal => { Name => 'ThumbnailImage',  Binary => 1, Groups => { 2 => 'Preview' } },
     snal => { Name => 'PreviewImage',    Binary => 1, Groups => { 2 => 'Preview' } },
+    cust => { Name => 'CameraInfo', Groups => { 2 => 'Camera' } }, #github517 (70mai video)
 );
 
 # tag decoded from timed face records
@@ -6649,7 +6789,7 @@ my %userDefined = (
     PROCESS_PROC => \&ProcessKeys,
     WRITE_PROC => \&WriteKeys,
     CHECK_PROC => \&CheckQTValue,
-    VARS => { LONG_TAGS => 9 },
+    VARS => { LONG_TAGS => 10 },
     WRITABLE => 1,
     # (not PREFERRED when writing)
     GROUPS => { 1 => 'Keys' },
@@ -6751,6 +6891,8 @@ my %userDefined = (
     'Encoded_With' => 'EncodedWith',
     'content.identifier' => 'ContentIdentifier', #forum14874
     'encoder' => { }, # forum15418 (written by ffmpeg)
+    'spatial.format-version' => 'SpatialFormatVersion',
+    'spatial.aggressors-seen' => 'SpatialAggressorsSeen',
 #
 # the following tags aren't in the com.apple.quicktime namespace:
 # (Note: must add any non-'com' prefix to %fullKeysID in WriteQuickTime.pl
@@ -6937,7 +7079,10 @@ my %userDefined = (
         PrintConv => '$val * 1e6 . " microseconds"',
         PrintConvInv => '$val =~ s/ .*//; $val * 1e-6',
     },
+    'camera.lens_irisfnumber' => 'LensIrisFNumber',
     'com.apple.photos.captureMode' => 'CaptureMode',
+    # apple-maker-note.74 ?
+    # apple-maker-note.97 ?
 );
 
 # iTunes info ('----') atoms
@@ -7575,7 +7720,8 @@ my %userDefined = (
     # alac - 28 bytes
     # adrm - AAX DRM atom? 148 bytes
     # aabd - AAX unknown 17kB (contains 'aavd' strings)
-    # dapa - ? 203 bytes
+    # dapa - APAC decoder configuration, 203 bytes
+    # ngst - ? seen "cina\0\x01\0\x02\0\0\0\x01" - some sort of channel layout
 );
 
 # video and image sample description data block
@@ -7647,7 +7793,7 @@ my %userDefined = (
 #
 #   CompressorID  Offset  Child atoms
 #   -----------   ------  ----------------
-#   avc1          86      avcC, btrt, colr, pasp, fiel, clap, svcC
+#   avc1          86      avcC, lhvC, btrt, colr, pasp, fiel, clap, svcC, vexu, hfov
 #   mp4v          86      esds, pasp
 #   s263          86      d263
 #
@@ -7728,6 +7874,15 @@ my %userDefined = (
     sv3d => {
         Name => 'SphericalVideo',
         SubDirectory => { TagTable => 'Image::ExifTool::QuickTime::sv3d' },
+    },
+    vexu => {
+        Name => 'VideoExtendedUsage',
+        SubDirectory => { TagTable => 'Image::ExifTool::QuickTime::vexu' },
+    },    
+    hfov => {
+        Name => 'HorizontalFieldOfView',
+        Format => 'int32u',
+        ValueConv => '$val / 1000', # convert to degrees
     },
 );
 
@@ -9141,6 +9296,7 @@ sub ParseItemLocation($$)
     my $nlen = ($siz >> 8) & 0x0f;
     my $nbas = ($siz >> 4) & 0x0f;
     my $nind = $siz & 0x0f;
+    $et->VPrint(1, "$$et{INDENT}  Byte sizes: base=$nbas, offset=$noff, len=$nlen, idx=$nind\n");
     if ($ver < 2) {
         $num = Get16u(\$val, 6);
         $pos = 8;
@@ -9179,11 +9335,15 @@ sub ParseItemLocation($$)
             $extent_offset = GetVarInt(\$val, $pos, $noff);
             $extent_length = GetVarInt(\$val, $pos, $nlen);
             return undef unless defined $extent_length;
-            $et->VPrint(1, "$$et{INDENT}  Item $id: const_meth=",
-                defined $$items{$id}{ConstructionMethod} ? $$items{$id}{ConstructionMethod} : '',
-                sprintf(" base=0x%x offset=0x%x len=0x%x\n", $$items{$id}{BaseOffset},
-                    $extent_offset, $extent_length)) if $verbose;
+            if ($verbose) {
+                my $idx = defined $extent_index ? sprintf(' idx=0x%x',$extent_index) : '';
+                $et->VPrint(1, "$$et{INDENT}  Item $id: const_meth=",
+                    defined $$items{$id}{ConstructionMethod} ? $$items{$id}{ConstructionMethod} : '',
+                    sprintf(" base=0x%x offset=0x%x len=0x%x$idx\n", $$items{$id}{BaseOffset},
+                        $extent_offset, $extent_length));
+            }
             push @extents, [ $extent_index, $extent_offset, $extent_length, $nlen, $pos-$nlen ];
+            last unless $nlen;  # can only be 1 item with the full extent
         }
         # save item location information keyed on 1-based item ID:
         $$items{$id}{Extents} = \@extents;
@@ -9335,6 +9495,23 @@ sub ParseItemPropAssoc($$)
 }
 
 #------------------------------------------------------------------------------
+# Parse alternatives (altr) box for verbose output
+# Inputs: 0) altr data, 1) ExifTool ref
+# Returns: undef
+sub ParseAlternatives($$)
+{
+    my ($val, $et) = @_;
+    return undef unless $$et{OPTIONS}{Verbose} and length($val) > 12;
+    my $num = Get32u(\$val, 8);
+    return undef if 8 + 4 * $num > length $val;
+    my $id = Get32u(\$val, 4);
+    my @alt;
+    push @alt, Get32u(\$val, 8 + 4 * $_) foreach 0..$num-1;
+    $et->VPrint(1, "$$et{INDENT}  Group $id alternatives: @alt\n");
+    return undef;
+}
+
+#------------------------------------------------------------------------------
 # Process item information now
 # Inputs: 0) ExifTool ref
 sub HandleItemInfo($)
@@ -9454,7 +9631,7 @@ sub HandleItemInfo($)
                     next;
                 }
             }
-            my ($start, $subTable, $proc);
+            my ($start, $subTable, $proc, %moreDirInfo);
             my $pos = $$item{Extents}[0][1] + $base;
             if ($name eq 'EXIF' and length $buff >= 4) {
                 if ($buff =~ /^(MM\0\x2a|II\x2a\0)/) {
@@ -9464,20 +9641,27 @@ sub HandleItemInfo($)
                     #  until someone screws it up like this)
                     $et->Warn('Missing Exif header size');
                     $start = 6;
-                } else {
+                } elsif (length($buff) > 4) {
                     my $n = unpack('N', $buff);
                     $start = 4 + $n; # skip "Exif\0\0" header if it exists
                     if ($start > length($buff)) {
                         $et->Warn('Invalid EXIF header');
                         next;
                     }
+                    if ($n == 10 and substr($buff, 4, 2) eq "\xff\xe1") {
+                        # (see https://source.android.com/docs/core/camera/heif)
+                        $proc = \&Image::ExifTool::ProcessJPEG;
+                        # ($subTable isn't necessary for ProcessJPEG)
+                        $moreDirInfo{XiaomiMess} = 1;
+                        $start = 4; # start of JPEG-like data
+                    }
                     if ($$et{HTML_DUMP}) {
                         $et->HDump($pos, 4, 'Exif header length', "Value: $n");
-                        $et->HDump($pos+4, $start-4, 'Exif header') if $n;
+                        $et->HDump($pos+4, $start-4, 'Exif header') if $n and not $proc;
                     }
                 }
-                $subTable = GetTagTable('Image::ExifTool::Exif::Main');
-                $proc = \&Image::ExifTool::ProcessTIFF;
+                $subTable = GetTagTable('Image::ExifTool::Exif::Main') unless $subTable;
+                $proc = \&Image::ExifTool::ProcessTIFF unless $proc;
             } elsif ($name eq 'PreviewImage') {
                 # take a quick stab at determining the size of the image
                 # (based on JPEG previews found in Fuji X-H2S HIF images)
@@ -9508,6 +9692,7 @@ sub HandleItemInfo($)
                 DirLen   => length($buff) - $start,
                 DataPos  => $pos,
                 Base     => $pos + $start, # (needed for HtmlDump and IsOffset tags in binary data)
+                %moreDirInfo,
             );
             # handle processing of metadata for sub-documents
             if (defined $primary and $$item{RefersTo} and not $$item{RefersTo}{$primary}) {
@@ -9517,7 +9702,10 @@ sub HandleItemInfo($)
                 my ($lowest) = sort { $a <=> $b } keys %{$$item{RefersTo}};
                 $$items{$lowest}{DocNum} = $$et{DOC_NUM};
             }
+            my $oldBase = $$et{BASE};
+            $$et{BASE} += $dirInfo{DataPos};
             $et->ProcessDirectory(\%dirInfo, $subTable, $proc);
+            $$et{BASE} = $oldBase;
             delete $$et{DOC_NUM};
         }
         $raf->Seek($curPos, 0) or $et->Warn('Seek error');  # seek back to original position
@@ -9588,7 +9776,7 @@ sub ProcessMetaData($$$)
         my $tag  = Get32u($dataPt, $pos + 2);
         my $lang = Get16u($dataPt, $pos + 6);
         my $enc  = Get16u($dataPt, $pos + 8);
-        my $val  = substr($$dataPt, $pos + 10, $size);
+        my $val  = substr($$dataPt, $pos + 10, $size - 10);
         my $tagInfo = $et->GetTagInfo($tagTablePtr, $tag);
         if ($tagInfo) {
             # convert language code to ASCII (ignore read-only bit)
@@ -9671,7 +9859,7 @@ sub ProcessHybrid($$$)
         # look only for well-behaved tag ID's
         $tag =~ /[^\w ]/ and $try = ++$pos, next;
         my $size = Get32u($dataPt, $try);
-        if ($size + $try == $end) {
+        if ($size + $try == $end or $size + $try == $end - 4) {
             # the atom ends exactly at the end of the parent -- this must be it
             $childPos = $pos;
             $$dirInfo{DirLen} = $pos;   # the binary data ends at the first child atom
@@ -9905,8 +10093,7 @@ sub IdentifyTrailers($)
         } elsif ($buff =~ /~\0\x04\0zmie~\0\0\x06.{4}([\x10\x18])(\x04)$/s or
                  $buff =~ /~\0\x04\0zmie~\0\0\x0a.{8}([\x10\x18])(\x08)$/s)
         {
-            my $oldOrder = GetByteOrder();
-            SetByteOrder($1 eq "\x10" ? 'MM' : 'II');
+            my $oldOrder = SetByteOrder($1 eq "\x10" ? 'MM' : 'II');
             $type = 'MIE';
             $len = ($2 eq "\x04") ? Get32u(\$buff, 34) : Get64u(\$buff, 30);
             SetByteOrder($oldOrder);
@@ -9976,6 +10163,17 @@ sub ProcessMOV($$;$)
     }
     if ($dataPt) {
         $verbose and $et->VerboseDir($$dirInfo{DirName});
+        # (hack for the Insta360 X6)
+        unless ($size or $$dirInfo{DirStart}) {
+            my $sz = unpack('N', $tag);
+            if ($sz >= 8 and $sz + 4 <= length($$dataPt) and
+                substr($$dataPt, 8, 4) =~ /^[a-zA-Z]{4}$/)
+            {
+                $et->Warn("$$dirInfo{DirName} fullbox found when a simple box was expected");
+                $size = $sz;
+                $raf->Read($tag,4);
+            }
+        }
     } else {
         # check on file type if called with a RAF
         $$tagTablePtr{$tag} or return 0;
@@ -9987,6 +10185,11 @@ sub ProcessMOV($$;$)
                 my $type = substr($buff, 0, 4);
                 $$et{save_ftyp} = $type;
                 # see if we know the extension for this file type
+                if ($type =~ /^(mif3|msf3)$/ and $size >= 16) {
+                    # mif3 puts CompatibleBrand in the place of MinorVersion (grrr)
+                    $type = substr($buff, 4, 4);
+                    $type = 'HEIF' unless $ftypLookup{$type};
+                }
                 if ($ftypLookup{$type} and $ftypLookup{$type} =~ /\(\.(\w+)/) {
                     $fileType = $1;
                 # check compatible brands
@@ -10579,7 +10782,7 @@ ItemID:         foreach $id (reverse sort { $a <=> $b } keys %$items) {
                 $et->ProcessDirectory(\%dirInfo, $subTable, $proc);
                 $raf->Seek($seekTo);
             }
-            unless ($raf->Seek($seekTo-1) and $raf->Read($buff, 1) == 1) {
+            if ($size and not ($raf->Seek($seekTo-1) and $raf->Read($buff, 1) == 1)) {
                 if (pack('N',$size) =~ /^<b[r>]/) { # check for corrupted HEIC file downloaded from heic.digital
                     $warnStr = sprintf('Extraneous HTML text appended to file at offset 0x%x', $lastPos);
                 } else {
@@ -10594,7 +10797,11 @@ ItemID:         foreach $id (reverse sort { $a <=> $b } keys %$items) {
         last if $dirEnd and $dataPos >= $dirEnd; # (note: ignores last value if 0 bytes)
         $lastPos = $raf->Tell() + $dirBase;
         if ($trailer and $lastPos >= $$trailer[1]) {
-            $et->Warn(sprintf('%s trailer at offset 0x%x (%d bytes)', @$trailer[0..2]), 1);
+            if ($tag eq 'inst' and $$trailer[0] eq 'Insta360' and $lastPos = $$trailer[1] + $$trailer[2]) {
+                undef $trailer;
+            } else {
+                $et->Warn(sprintf('%s trailer at offset 0x%x (%d bytes)', @$trailer[0..2]), 1);
+            }
             last;
         }
         $raf->Read($buff, 8) == 8 or last;

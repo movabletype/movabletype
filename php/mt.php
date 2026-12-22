@@ -12,8 +12,8 @@ require_once 'vendor/autoload.php';
  */
 require_once('lib/class.exception.php');
 
-define('VERSION', '9.003002');
-define('PRODUCT_VERSION', '9.3.2');
+define('VERSION', '9.003003');
+define('PRODUCT_VERSION', '9.3.3');
 define('DATA_API_DEFAULT_VERSION', '7');
 
 $PRODUCT_NAME = '__PRODUCT_NAME__';
