@@ -9,6 +9,12 @@ package Image::ExifTool::QuickTime;
 
 use strict;
 
+# (Note: If this was re-done, the map values below should be a metadata
+# paths separated by dashes instead of this linked list style.  The linked-list
+# idea worked well until write support was added for the messy MOV/MP4/HEIF
+# file structure.  Also note that the linked list was developed before the
+# idea of the metadata path idea was conceived.)
+
 # maps for adding metadata to various QuickTime-based file types
 my %movMap = (
     # MOV (no 'ftyp', or 'ftyp'='qt  ') -> XMP in 'moov'-'udta'-'XMP_'
@@ -60,6 +66,22 @@ my %heicMap = (
     InteropIFD   => 'ExifIFD',
     MakerNotes   => 'ExifIFD',
 );
+my %mif3Map = (
+    # HEIC/HEIF/AVIF ('ftyp' major brand 'mif3') -> XMP/EXIF in top-level 'mini' box
+    Mini         => 'MOV',
+    XMP          => 'Mini',
+    EXIF         => 'Mini',
+    ICC_Profile  => 'Mini',
+    IFD0         => 'EXIF',
+    IFD1         => 'IFD0',
+    ExifIFD      => 'IFD0',
+    GPS          => 'IFD0',
+    SubIFD       => 'IFD0',
+    GlobParamIFD => 'IFD0',
+    PrintIM      => 'IFD0',
+    InteropIFD   => 'ExifIFD',
+    MakerNotes   => 'ExifIFD',
+);
 my %cr3Map = (
     # CR3 ('ftyp' compatible brand 'crx ') -> XMP at top level
     Movie     => 'MOV',
@@ -77,6 +99,7 @@ my %dirMap = (
     MP4  => \%mp4Map,
     CR3  => \%cr3Map,
     HEIC => \%heicMap,
+    MIF3 => \%mif3Map,
 );
 
 # convert ExifTool Format to QuickTime type
@@ -492,6 +515,40 @@ sub WriteKeys($$$)
 }
 
 #------------------------------------------------------------------------------
+# Get lookup for ID's used in group list (ref github543)
+# Inputs: 0) data ref, 1) grpl BoxPos
+# Returns: hash ref for ID lookup, or undef for an invalid box
+sub GroupIDs($$)
+{
+    my ($dataPt, $box) = @_;
+    my %ids;
+    return \%ids unless $box;
+    my ($pos, $size) = @$box;
+    my $end = $pos + $size;
+   # get position of grpl contents (skipping extended size if necessary)
+    $pos += Get32u($dataPt, $pos) == 1 ? 16 : 8;
+    while ($pos < $end) {
+        return undef if $pos + 8 > $end;
+        my $len = Get32u($dataPt, $pos);
+        my $type = substr($$dataPt, $pos + 4, 4);
+        my $hdr = 8;
+        if ($len == 1) { # extended size?
+            return undef if $pos + 16 > $end;
+            $len = Get64u($dataPt, $pos + 8);
+            $hdr = 16;
+        }
+        return undef if $len < $hdr or $pos + $len > $end;
+        unless ($type eq 'free' or $type eq 'skip') {
+            $hdr += 16 if $type eq 'uuid';
+            return undef if $hdr + 12 > $len;
+            $ids{Get32u($dataPt, $pos + $hdr + 4)} = 1;
+        }
+        $pos += $len;
+    }
+    return \%ids;
+}
+
+#------------------------------------------------------------------------------
 # Write ItemInformation in HEIC files
 # Inputs: 0) ExifTool ref, 1) dirInfo ref (with BoxPos entry), 2) output buffer ref
 # Returns: mdat edit list ref (empty if nothing changed)
@@ -501,17 +558,15 @@ sub WriteItemInfo($$$)
     my $boxPos = $$dirInfo{BoxPos}; # hash of [position,length,irefVer(iref only)] for box in $outfile
     my $raf = $$et{RAF};
     my $items = $$et{ItemInfo};
-    my (%did, @mdatEdit, $name, $tmap);
+    my (%did, @mdatEdit, $name, $tmap, $id);
 
     return () unless $items and $raf;
 
     # extract information from EXIF/XMP metadata items
     my $primary = $$et{PrimaryItem};
     my $curPos = $raf->Tell();
-    my $lastID = 0;
-    my $id;
-    foreach $id (sort { $a <=> $b } keys %$items) {
-        $lastID = $id;
+    my @itemIDs = sort { $a <=> $b } keys %$items;
+    foreach $id (@itemIDs) {
         $primary = $id unless defined $primary; # assume primary is lowest-number item if pitm missing
         my $item = $$items{$id};
         # only edit primary EXIF/XMP metadata
@@ -571,7 +626,7 @@ sub WriteItemInfo($$$)
                 next;
             }
         }
-        my ($hdr, $subTable, $proc);
+        my ($hdr, $subTable, $proc, %moreDirInfo, $newVal2);
         my $strt = 0;
         if ($name eq 'EXIF') {
             if (not length $buff) {
@@ -583,12 +638,28 @@ sub WriteItemInfo($$$)
             } elsif (length($buff) >= 4 and length($buff) >= 4 + unpack('N',$buff)) {
                 $hdr = substr($buff, 0, 4 + unpack('N',$buff));
                 $strt = length $hdr;
+                if (length($hdr) == 14 and substr($hdr, 4, 2) eq "\xff\xe1") {
+                    if ($$et{DEL_GROUP}{EXIF} or $$et{DEL_GROUP}{IFD0}) {
+                        # recreate EXIF in the usual format (no Xiaomi mess)
+                        ($hdr, $strt, $buff) = ("\0\0\0\x06Exif\0\0", 0, '');
+                    } else {
+                        $proc = \&Image::ExifTool::WriteJPEG;
+                        # (use EXIF table so the group names will be correct for deleting as a group)
+                        $moreDirInfo{XiaomiMess} = 1;
+                        $moreDirInfo{OutFile} = \$newVal2;
+                        $moreDirInfo{RAF} =  File::RandomAccess->new(\$buff);
+                        $newVal2 = '';
+                        $$et{EDIT_DIRS}{APP1} = 'JPEG';    # must parse into JPEG APP1
+                        $raf->Seek(4, 0); # (skip size)
+                        $hdr = '';
+                    }
+                }
             } else {
                 $et->Warn('Invalid Exif header');
                 next;
             }
-            $subTable = GetTagTable('Image::ExifTool::Exif::Main');
-            $proc = \&Image::ExifTool::WriteTIFF;
+            $subTable = GetTagTable('Image::ExifTool::Exif::Main') unless $subTable;
+            $proc = \&Image::ExifTool::WriteTIFF unless $proc;
         } else {
             $hdr = '';
             $subTable = GetTagTable('Image::ExifTool::XMP::Main');
@@ -598,9 +669,24 @@ sub WriteItemInfo($$$)
             DataLen  => length $buff,
             DirStart => $strt,
             DirLen   => length($buff) - $strt,
+            %moreDirInfo,
         );
         my $changed = $$et{CHANGED};
+        $$et{DemoteErrors} = 1;
         my $newVal = $et->WriteDirectory(\%dirInfo, $subTable, $proc);
+        if ($$et{DemoteErrors} > 1) {
+            # just copy existing subdirectory if a non-quicktime error occurred
+            undef $newVal;
+            $$et{CHANGED} = $changed; # nothing changed
+        }
+        undef $$et{DemoteErrors};
+        if ($moreDirInfo{OutFile} and defined $newVal) {
+            if ($newVal eq '1') {
+                $newVal = $newVal2; # return OutFile buffer (from WriteJPEG)
+            } elsif ($newVal eq '0' or $newVal eq '-1') {
+                undef $newVal;  # (shouldn't happen)
+            }
+        }
         if (defined $newVal and $changed ne $$et{CHANGED} and
             # nothing changed if deleting an empty directory
             ($dirInfo{DirLen} or length $newVal))
@@ -626,7 +712,7 @@ sub WriteItemInfo($$$)
                 my ($nlen, $lenPt) = @$extent[3,4];
                 if ($nlen == 8) {
                     Set64u($n, $outfile, $$boxPos{iloc}[0] + 8 + $lenPt);
-                } elsif ($n <= 0xffffffff) {
+                } elsif ($nlen == 4 and $n <= 0xffffffff) {
                     Set32u($n, $outfile, $$boxPos{iloc}[0] + 8 + $lenPt);
                 } else {
                     $et->Error("Can't yet promote iloc length to 64 bits");
@@ -643,7 +729,7 @@ sub WriteItemInfo($$$)
     $raf->Seek($curPos, 0);     # seek back to original position
 
     # add necessary metadata types if they didn't already exist
-    my ($countNew, %add, %usedID);
+    my ($countNew, %add, %usedID, $lastID, $groupIDs);
     foreach $name ('EXIF','XMP') {
         next if $did{$name} or not $$et{ADD_DIRS}{$name};
         my @missing;
@@ -693,6 +779,19 @@ sub WriteItemInfo($$$)
                 $irefVer = ($primary < 0x10000 ? 0 : 1);
                 $$boxPos{iref} = [ $$boxPos{iinf}[0] + $$boxPos{iinf}[1], 0, $irefVer ];
             }
+            unless ($lastID) {
+                $lastID = $itemIDs[-1];  # highest item number in iinf box
+                # account for item ID's in grpl box
+                $groupIDs = GroupIDs($outfile, $$boxPos{grpl});
+                $groupIDs or $et->Error('Invalid entity group box'), last;
+            }
+            ++$lastID while $$groupIDs{$lastID + 1};  # skip ID's used by groups
+            my $id = ++$lastID;  # keep iinf entries in order
+            my $ilocVer = Get8u($outfile, $$boxPos{iloc}[0] + 8);
+            if ($id > 0xffffffff or ($id > 0xffff and (not $irefVer or $ilocVer < 2))) {
+                $et->Error("Can't create $name. Item ID too large for iref or iloc");
+                last;
+            }
             $newVal = $hdr . $newVal if length $hdr;
             # add new infe to iinf
             $add{iinf} = $add{iref} = $add{iloc} = '' unless defined $add{iinf};
@@ -721,7 +820,6 @@ sub WriteItemInfo($$$)
                 $type = "Exif\0";
                 $mime = '';
             }
-            my $id = ++$lastID; # use next highest available ID (so ID's in iinf are in order)
             #[retracted] # create new item information hash to save infe box in case we need it for sorting
             #[retracted] my $item = $$items{$id} = { };
             # add new infe entry to iinf box
@@ -742,7 +840,6 @@ sub WriteItemInfo($$$)
                 $add{iref} .= pack('Na4nnn'.$fmt, $siz, 'cdsc', $id, $num, $primary, $tmap);
             }
             # add new entry to iloc table (see ISO14496-12:2015 pg.79)
-            my $ilocVer = Get8u($outfile, $$boxPos{iloc}[0] + 8);
             my $siz = Get16u($outfile, $$boxPos{iloc}[0] + 12);  # get size information
             my $noff = ($siz >> 12);
             my $nlen = ($siz >> 8) & 0x0f;
@@ -898,7 +995,7 @@ sub WriteQuickTime($$$)
     my ($et, $dirInfo, $tagTablePtr) = @_;
     $et or return 1;    # allow dummy access to autoload this package
     my ($mdat, @mdat, @mdatEdit, $edit, $track, $outBuff, $co, $term, $delCount);
-    my (%langTags, $canCreate, $delGrp, %boxPos, %didDir, $writeLast, $err, $atomCount);
+    my (%langTags, $canCreate, $delGrp, %boxPos, %didDir, %writeLast, $err, $atomCount);
     my ($tag, $lastTag, $lastPos, $errStr, $trailer, $buf2, $keysGrp, $keysPath, $itemIndex);
     my $outfile = $$dirInfo{OutFile} || return 0;
     my $raf = $$dirInfo{RAF};       # (will be null for lower-level atoms)
@@ -1012,8 +1109,13 @@ sub WriteQuickTime($$$)
         $lastPos = $raf->Tell();
         # stop processing if we reached a known trailer
         if ($trailer and $lastPos >= $$trailer[1]) {
-            $errStr = "Corrupted $$trailer[0] trailer" if $lastPos != $$trailer[1];
-            last;
+            # account for 'inst' atom at end of file that looks like an Insta260 trailer
+            if ($tag eq 'inst' and $$trailer[0] eq 'Insta360' and $lastPos = $$trailer[1] + $$trailer[2]) {
+                undef $trailer;
+            } else {
+                $errStr = "Corrupted $$trailer[0] trailer" if $lastPos != $$trailer[1];
+                last;
+            }
         }
         $lastTag = $tag if $$tagTablePtr{$tag};    # keep track of last known tag
         if (defined $atomCount and --$atomCount < 0 and $dataPt) {
@@ -1055,22 +1157,43 @@ sub WriteQuickTime($$$)
             $size = $hi * 4294967296 + $lo - 16;
             $size < 0 and $errStr = 'Invalid extended atom size', last;
         } elsif ($size == -8) {
+            my $keepGoing;
             if ($dataPt) {
                 last if $$dirInfo{DirName} eq 'CanonCNTH';  # (this is normal for Canon CNTH atom)
                 my $pos = $raf->Tell() - 4;
-                $raf->Seek(0,2);
-                my $str = $$dirInfo{DirName} . ' with ' . ($raf->Tell() - $pos) . ' bytes';
-                $et->Error("Terminator found in $str remaining", 1);
+                # (this hack is for the Insta360 X6 which writes Movie-Meta as a fullbox)
+                $size = Get32u(\$tag, 0) - 8;
+                if ($pos == 4 and $size >= 0 and $size + 12 <= length($$dataPt) and
+                    $raf->Read($buff,4) == 4 and $buff =~ /^[a-zA-Z]{4}$/)
+                {
+                    # re-make header without erroneous version/flags word ($tag is the size word)
+                    $hdr = $tag . $buff;
+                    $tag = $buff;
+                    if ($$et{OPTIONS}{IgnoreMinorErrors}) {
+                        $et->Warn("Fixed $$dirInfo{Parent}-$$dirInfo{DirName} box format");
+                    } else {
+                        $et->Error("$$dirInfo{Parent}-$$dirInfo{DirName} appears to be a fullbox, not a simple box", 1);
+                    }
+                    $keepGoing = 1;
+                } else {
+                    $raf->Seek(0,2);
+                    my $str = $$dirInfo{DirName} . ' with ' . ($raf->Tell() - $pos) . ' bytes';
+                    $et->Error("Terminator found in $str remaining", 1);
+                }
             } else {
                 # size of zero is only valid for top-level atom, and
                 # indicates the atom extends to the end of file
                 # (save in mdat list to write later; with zero end position to copy rest of file)
                 push @mdat, [ $raf->Tell(), 0, $hdr ];
             }
-            last;
+            last unless $keepGoing;
         } elsif ($size < 0) {
             $errStr = 'Invalid atom size';
             last;
+        } elsif ($size == 0 and $tag eq 'ilst') {
+            # (hack to ignore empty 'ilst' written by Insta360 X6)
+            $et->VPrint(0,'  Ignoring empty ItemList');
+            next;
         }
 
         # keep track of 'mdat' atom locations for writing later
@@ -1314,7 +1437,7 @@ ItemID2:    foreach $id (reverse sort { $a <=> $b } keys %$items) {
                 $newData = $et->WriteDirectory(\%subdirInfo, $subTable, $$subdir{WriteProc});
                 if ($$et{DemoteErrors}) {
                     # just copy existing subdirectory if a non-quicktime error occurred
-                    $$et{CHANGED} = $oldChanged if $$et{DemoteErrors} > 1;
+                    $$et{DemoteErrors} > 1 and $$et{CHANGED} = $oldChanged, undef $newData;
                     delete $$et{DemoteErrors};
                 }
                 if (defined $newData and not length $newData and ($$tagInfo{Permanent} or
@@ -1386,6 +1509,7 @@ ItemID2:    foreach $id (reverse sort { $a <=> $b } keys %$items) {
                                             }
                                             $ctry = unpack('n', pack('a2',uc($2))) if $2 and $2 ne 'ZZ';
                                         }
+                                        $lang = $undLang if not $lang and $$et{OPTIONS}{QuickTimeUndLang};
                                         $newData = substr($buff, 0, $pos) unless defined $newData;
                                         $newData .= pack('Na4Nnn',16+length($newVal),'data',$flags,$ctry,$lang).$newVal;
                                         my $grp = $et->GetGroup($ti, 1);
@@ -1459,7 +1583,8 @@ ItemID2:    foreach $id (reverse sort { $a <=> $b } keys %$items) {
                                     $et->VerboseValue("- $grp:$$langInfo{Name}", $val);
                                     $et->VerboseValue("+ $grp:$$langInfo{Name}", $prVal);
                                     $newData = substr($buff, 0, $pos-16) unless defined $newData;
-                                    my $wLang = $lang eq $undLang ? 0 : $lang;
+                                    my $wLang = $lang;
+                                    $wLang = 0 if $wLang eq $undLang and not $$et{OPTIONS}{QuickTimeUndLang};
                                     $newData .= pack('Na4Nnn', length($newVal)+16, $type, $flags, $ctry, $wLang);
                                     $newData .= $newVal;
                                     ++$$et{CHANGED};
@@ -1547,7 +1672,8 @@ ItemID2:    foreach $id (reverse sort { $a <=> $b } keys %$items) {
                                 unless ($$tagInfo{NoDecode}) {
                                     $newData = $et->Encode($newData, $lang < 0x400 ? $charsetQuickTime : 'UTF8');
                                 }
-                                my $wLang = $lang eq $undLang ? 0 : $lang;
+                                my $wLang = $lang;
+                                $wLang = 0 if $wLang eq $undLang and not $$et{OPTIONS}{QuickTimeUndLang};
                                 if ($iText < 6) {
                                     $newData = pack('nn', length($newData), $wLang) . $newData;
                                 } elsif ($iText == 6) {
@@ -1590,7 +1716,8 @@ ItemID2:    foreach $id (reverse sort { $a <=> $b } keys %$items) {
                     push @{$$dirInfo{ChunkOffset}}, @chunkOffset;
                 }
                 if ($$tagInfo{WriteLast}) {
-                    $writeLast = ($writeLast || '') . Set32u($len) . $tag . $newData;
+                    my $ord = $$tagInfo{WriteLast};
+                    $writeLast{$ord} = ($writeLast{$ord} || '') . Set32u($len) . $tag . $newData;
                 } else {
                     $boxPos{$tag} = [ length($$outfile), length($newData) + 8 ];
                     # write the updated directory with its atom header
@@ -1648,7 +1775,8 @@ ItemID2:    foreach $id (reverse sort { $a <=> $b } keys %$items) {
             }
         }
         if ($tagInfo and $$tagInfo{WriteLast}) {
-            $writeLast = ($writeLast || '') . $hdr . $buff;
+            my $ord = $$tagInfo{WriteLast};
+            $writeLast{$ord} = ($writeLast{$ord} || '') . $hdr . $buff;
         } else {
             # save position of this box in the output buffer
 #TODO do this:
@@ -1777,6 +1905,7 @@ ItemID2:    foreach $id (reverse sort { $a <=> $b } keys %$items) {
                     }
                     $ctry = unpack('n', pack('a2',uc($2))) if $2 and $2 ne 'ZZ';
                 }
+                $lang = $undLang if not $lang and $$et{OPTIONS}{QuickTimeUndLang};
                 if ($$dirInfo{HasData}) {
                     # add 'data' header
                     $newVal = pack('Na4Nnn',16+length($newVal),'data',$flags,$ctry,$lang).$newVal;
@@ -1790,18 +1919,19 @@ ItemID2:    foreach $id (reverse sort { $a <=> $b } keys %$items) {
                         # (with extra junk before language code if IText > 6)
                         my $n = $$tagInfo{IText} - 6;
                         $newVal .= ' ' x $n if length($newVal) < $n;
-                        $newVal = "\0\0\0\0" . substr($newVal,0,$n) . pack('n',0,$lang) . substr($newVal,$n) . "\0";
+                        $newVal = "\0\0\0\0" . substr($newVal,0,$n) . pack('n',$lang) . substr($newVal,$n) . "\0";
                     } else {
                         # add IText header
                         $newVal = pack('nn',length($newVal),$lang) . $newVal;
                     }
-                } elsif ($ctry or $lang) {
+                } elsif ($ctry or ($lang and $lang ne $undLang)) {
                     my $grp = $et->GetGroup($tagInfo,1);
                     $et->Warn("Can't use language code for $grp:$$tagInfo{Name}");
                     next;
                 }
                 if ($$tagInfo{WriteLast}) {
-                    $writeLast = ($writeLast || '') .  Set32u(8+length($newVal)) . $tag . $newVal;
+                    my $ord = $$tagInfo{WriteLast};
+                    $writeLast{$ord} = ($writeLast{$ord} || '') .  Set32u(8+length($newVal)) . $tag . $newVal;
                 } else {
                     $boxPos{$tag} = [ length($$outfile), 8 + length($newVal) ];
                     Write($outfile, Set32u(8+length($newVal)), $tag, $newVal) or $rtnVal=$rtnErr, $err=1;
@@ -1857,7 +1987,8 @@ ItemID2:    foreach $id (reverse sort { $a <=> $b } keys %$items) {
                 }
                 my $newHdr = Set32u(8+length($newData)+length($prefix)) . $tag . $prefix;
                 if ($$tagInfo{WriteLast}) {
-                    $writeLast = ($writeLast || '') . $newHdr . $newData;
+                    my $ord = $$tagInfo{WriteLast};
+                    $writeLast{$ord} = ($writeLast{$ord} || '') . $newHdr . $newData;
                 } else {
                     if ($tag eq 'uuid') {
                         # add offset for new uuid (needed for CR3 CTBO offsets)
@@ -1904,7 +2035,7 @@ ItemID2:    foreach $id (reverse sort { $a <=> $b } keys %$items) {
 
     # return now if writing subdirectory
     if ($dataPt) {
-        $et->Error("Internal error: WriteLast not on top-level atom!\n") if $writeLast;
+        $et->Error("Internal error: WriteLast not on top-level atom!\n") if %writeLast;
         return $err ? undef : $$outfile;
     }
 
@@ -1916,7 +2047,7 @@ ItemID2:    foreach $id (reverse sort { $a <=> $b } keys %$items) {
             $et->Error('Media data referenced but not found');
             return $rtnVal;
         }
-        $et->Warn('No media data', 1);
+        $et->Warn('No media data', 1) unless $$et{FileType} eq 'MIF3';
     }
 
     # edit mdat blocks as required
@@ -2154,7 +2285,9 @@ ItemID2:    foreach $id (reverse sort { $a <=> $b } keys %$items) {
     }
 
     # write the stuff that must come last
-    Write($outfile, $writeLast) or $rtnVal = 0 if $writeLast;
+    foreach (sort keys %writeLast) {
+        Write($outfile, $writeLast{$_}) or $rtnVal = 0;
+    }
 
     # copy trailers if necessary
     while ($rtnVal and $trailer) {
@@ -2216,10 +2349,20 @@ sub WriteMOV($$)
         $raf->Read($buff, $size-8) == $size-8 and
         $buff !~ /^(....)+(qt  )/s)
     {
+        # (these FileType's may differ when reading, but we need only
+        #  differentiate the different structural types here for purposes
+        #  of deciding where the metadata is written)
         if ($buff =~ /^crx /) {
             $ftype = 'CR3',
         } elsif ($buff =~ /^(heic|mif1|msf1|heix|hevc|hevx|avif)/) {
             $ftype = 'HEIC';
+        } elsif ($buff =~ /^(mif3|msf3)/) {
+            if ($1 eq 'msf3') {
+                # need documentation for this format
+                $et->Error("Can't currently write msf3 files");
+                return 1;
+            }
+            $ftype = 'MIF3';
         } else {
             $ftype = 'MP4';
         }
@@ -2227,8 +2370,8 @@ sub WriteMOV($$)
         $ftype = 'MOV';
     }
     $et->SetFileType($ftype); # need to set "FileType" tag for a Condition
-    if ($ftype eq 'HEIC') {
-        # EXIF is preferred in HEIC files
+    if ($ftype eq 'HEIC' or $ftype eq 'MIF3') {
+        # EXIF is preferred in HEIC files (also prefer in MIF3 for now)
         $et->InitWriteDirs($dirMap{$ftype}, 'EXIF', 'QuickTime');
     } else {
         $et->InitWriteDirs($dirMap{$ftype}, 'XMP', 'QuickTime');

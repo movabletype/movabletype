@@ -740,6 +740,12 @@ sub list_props {
             terms => sub {
                 my $prop = shift;
                 my ( $args, $db_terms, $db_args ) = @_;
+
+                my $app = MT->app;
+                if ($app->id eq 'data_api' && !$app->user->is_superuser) {
+                    return;
+                }
+
                 my $val = $args->{value};
                 if ( $val eq 'deleted' ) {
                     my @all_authors = MT->model('author')
