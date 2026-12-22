@@ -76,7 +76,7 @@ sub _require_module {
 1;
 
 __DATA__
-# Generated from Image::ExifTool 13.55
+# Generated from Image::ExifTool 13.68
 ACDSeeRegion
 ACDSeeRegionALGArea
 ACDSeeRegionALGAreaH
@@ -905,6 +905,10 @@ DerivedFromRenditionParams
 DerivedFromToPart
 DerivedFromVersionID
 Description
+DevelopmentType
+DevelopmentTypeCharacteristic
+DevelopmentTypeDescription
+DevelopmentTypeFactoryDefault
 Device
 DeviceSettingDescription
 DeviceSettingDescriptionColumns
@@ -1556,6 +1560,9 @@ LatestEpochOrHighestSeries
 LatestEraOrHighestErathem
 LatestPeriodOrHighestSystem
 Latitude
+LearningOptOutIn
+LearningOptOutInNumberOfSets
+LearningOptOutInValues
 LegacyIPTCDigest
 LegalCode
 Lens
@@ -2131,6 +2138,7 @@ NegativeCacheMaximumSize
 NegativeCachePath
 NeutralDensityFactor
 Nickname
+NoiseReduction
 NoiseReductionParams
 NormalizedCropCorners
 Notes
@@ -2447,6 +2455,7 @@ PerspectiveX
 PerspectiveY
 Photographer
 PhotographicSensitivity
+PhotoshopSettings
 PicasawebGPhotoId
 Pick
 PickLabel
@@ -2536,6 +2545,7 @@ ProjectRefType
 ProjectionType
 PropertyReleaseID
 PropertyReleaseStatus
+Provenance
 PublicationDate
 PublicationDateA-platform
 PublicationDateDate
@@ -2880,6 +2890,7 @@ SeriesNumber
 SeriesTitle
 ServingSize
 Setting
+ShadingCorrection
 ShadowTint
 Shadows
 Shadows2012

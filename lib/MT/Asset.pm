@@ -320,6 +320,12 @@ sub list_props {
             terms   => sub {
                 my $prop = shift;
                 my ( $args, $base_terms, $base_args, $opts, ) = @_;
+
+                my $app = MT->app;
+                if ($app->id eq 'data_api' && !$app->user->is_superuser) {
+                    return;
+                }
+
                 my $val = $args->{value};
                 if ( $val eq 'deleted' ) {
                     $base_args->{joins} ||= [];

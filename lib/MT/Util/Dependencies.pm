@@ -231,7 +231,7 @@ our %Requirements = (
         url        => "https://metacpan.org/pod/I18N::LangTags::List",
     },
     "Image::ExifTool" => {
-        extlib => 13.55,
+        extlib => 13.68,
         label  => "Image::ExifTool is used to manipulate image metadata.",
         tags   => ["Image"],
         url    => "https://metacpan.org/pod/Image::ExifTool",
