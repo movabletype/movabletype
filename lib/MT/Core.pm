@@ -858,21 +858,33 @@ BEGIN {
                         $prop->{col} = 'nickname';
                         my $nick_query = $prop->super(@_);
                         $load_args->{joins} ||= [];
-                        push @{ $load_args->{joins} },
-                            MT->model('author')->join_on(
-                            undef,
-                            [   { id => \"= $colname" },
-                                '-and',
-                                [   $name_query,
-                                    (   $args->{'option'} eq 'not_contains'
-                                        ? '-and'
-                                        : '-or'
-                                    ),
+                        my $join;
+                        if (MT->app->id eq 'data_api' && !MT->app->user->is_superuser) {
+                            $join = MT->model('author')->join_on(
+                                undef,
+                                [   { id => \"= $colname" },
+                                    '-and',
                                     $nick_query,
-                                ]
-                            ],
-                            {}
+                                ],
+                                {}
                             );
+                        } else {
+                            $join = MT->model('author')->join_on(
+                                undef,
+                                [   { id => \"= $colname" },
+                                    '-and',
+                                    [   $name_query,
+                                        (   $args->{'option'} eq 'not_contains'
+                                            ? '-and'
+                                            : '-or'
+                                        ),
+                                        $nick_query,
+                                    ]
+                                ],
+                                {}
+                            );
+                        }
+                        push @{ $load_args->{joins} }, $join;
                     },
                     bulk_sort => sub {
                         my $prop = shift;
@@ -921,21 +933,33 @@ BEGIN {
                         $prop->{col} = 'nickname';
                         my $nick_query = $prop->super(@_);
                         $load_args->{joins} ||= [];
-                        push @{ $load_args->{joins} },
-                            MT->model('author')->join_on(
-                            undef,
-                            [   { id => \"= $colname" },
-                                '-and',
-                                [   $name_query,
-                                    (   $args->{'option'} eq 'not_contains'
-                                        ? '-and'
-                                        : '-or'
-                                    ),
+                        my $join;
+                        if (MT->app->id eq 'data_api' && !MT->app->user->is_superuser) {
+                            $join = MT->model('author')->join_on(
+                                undef,
+                                [   { id => \"= $colname" },
+                                    '-and',
                                     $nick_query,
-                                ]
-                            ],
-                            {}
+                                ],
+                                {}
                             );
+                        } else {
+                            $join = MT->model('author')->join_on(
+                                undef,
+                                [   { id => \"= $colname" },
+                                    '-and',
+                                    [   $name_query,
+                                        (   $args->{'option'} eq 'not_contains'
+                                            ? '-and'
+                                            : '-or'
+                                        ),
+                                        $nick_query,
+                                    ]
+                                ],
+                                {}
+                            );
+                        }
+                        push @{ $load_args->{joins} }, $join;
                     },
                     bulk_sort => sub {
                         my $prop = shift;
@@ -1179,6 +1203,21 @@ BEGIN {
                     priority        => 1,
                     filter_editable => 0,
                     singleton       => 1,
+                    validate_item   => sub {
+                        my ($prop, $item) = @_;
+                        my $args = $item->{args};
+
+                        return $prop->error(MT->translate('Invalid parameter.'))
+                            unless ref $args eq 'HASH' && !ref $args->{filter_val};
+
+                        for my $key (qw(ds filter_key)) {
+                            my $value = $args->{$key};
+                            return $prop->error(MT->translate('Invalid parameter.'))
+                                unless defined $value && !ref $value && length $value;
+                        }
+
+                        return 1;
+                    },
                     terms           => sub {
                         my $prop = shift;
                         my ( $args, $db_terms, $db_args ) = @_;
@@ -1192,7 +1231,7 @@ BEGIN {
                             = MT->registry(
                             applications => cms => list_filters => $ds =>
                                 $filter_key )
-                            or die "No regacy filter";
+                            or die "No legacy filter";
                         if ( my $code = $filter->{code}
                             || MT->handler_to_coderef( $filter->{handler} ) )
                         {

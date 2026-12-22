@@ -111,7 +111,7 @@ my %insvLimit = (
         The tags below are extracted from timed metadata in QuickTime and other
         formats of video files when the ExtractEmbedded option is used.  Although
         most of these tags are combined into the single table below, ExifTool
-        currently reads 122 different types of timed GPS metadata from video files.
+        currently reads 128 different types of timed GPS metadata.
     },
     GPSLatitude  => { PrintConv => 'Image::ExifTool::GPS::ToDMS($self, $val, 1, "N")', RawConv => '$$self{FoundGPSLatitude} = 1; $val' },
     GPSLongitude => { PrintConv => 'Image::ExifTool::GPS::ToDMS($self, $val, 1, "E")' },
@@ -1121,7 +1121,7 @@ sub Process_text($$$;$)
             # 0030: 58 ff ea ff dc 07 50 ff 30 ff e0 ff 72 ff d8 ff [X.....P.0...r...]
             # 0040: f5 07 51 ff 16 ff dc ff 6a ff ca ff 33 08 45 ff [..Q.....j...3.E.]
             if ($$dataPt =~ /^\0{4}(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\0\0.{2}/s) {
-                $tags{DateTimeStamp} = "$1:$2:$2 $4:$5:$6";
+                $tags{DateTimeStamp} = "$1:$2:$3 $4:$5:$6";
                 my $num = unpack('x20v', $$dataPt); # number of accelerometer readings
                 if ($num and $num * 12 + 22 < length $$dataPt) {
                     $num *= 6;
@@ -1645,8 +1645,7 @@ sub ProcessFreeGPS($$$)
     return 0 if $dirLen < 82;
 
     my $debug = $et->Options('Debug');
-    my $oldOrder = GetByteOrder();
-    SetByteOrder('II');
+    my $oldOrder = SetByteOrder('II');
     $$et{FoundEmbedded} = 1;
 
     if (substr($$dataPt,18,8) eq "\xaa\xaa\xf2\xe1\xf0\xee\x54\x54") {
@@ -1840,7 +1839,7 @@ sub ProcessFreeGPS($$$)
             }
         }
 
-    } elsif ($$dataPt =~ /^(.{16}|.{48}|.{80})LIGOGPSINFO\0/s and length($$dataPt) >= length($1) + 0x84) {
+    } elsif ($$dataPt =~ /^(.{16}|.{48}|.{80}|.{116})LIGOGPSINFO\0/s and length($$dataPt) >= length($1) + 0x84) {
 
         $debug and $et->FoundTag(GPSType => 5);
         my $pos = length $1;
@@ -2496,6 +2495,10 @@ sub ParseTag($$$)
         # read the sample sizes
         my ($sz, $num) = unpack('x4N2', $$dataPt);
         my $size = $$et{ee}{size} = [ ];
+        if ($num > 100000000) {
+            $et->Warn('Maximum sample count exceeded. Not extracting timed metadata');
+            return;
+        }
         if ($tag eq 'stsz') {
             if ($sz == 0) {
                 @$size = ReadValue($dataPt, 12, 'int32u', $num, $dataLen-12);

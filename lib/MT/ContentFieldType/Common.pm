@@ -103,6 +103,11 @@ sub terms_datetime {
     { id => $cd_ids };
 }
 
+sub validate_item_multiple {
+    my ($prop, $item) = @_;
+    return $prop->validate_scalar_filter($item->{args});
+}
+
 sub terms_multiple {
     my $prop = shift;
     my ( $args, $base_terms, $base_args, $opts ) = @_;
