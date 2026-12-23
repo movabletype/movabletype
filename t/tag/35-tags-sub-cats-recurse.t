@@ -165,3 +165,21 @@ category_set_baz
 category_set_def
 category_set_abc
 category_set_ghi
+
+=== MTSubCatsRecurse glue across multiple levels
+--- template
+<mt:TopLevelCategories glue="|"><mt:CategoryLabel><mt:HasSubCategories>[<$mt:SubCatsRecurse$>]</mt:HasSubCategories></mt:TopLevelCategories>
+--- expected
+top[foo|bar|baz[def|abc|ghi]]
+
+=== MTSubCatsRecurse glue respects max_depth
+--- template
+<mt:TopLevelCategories glue="|"><mt:CategoryLabel><mt:HasSubCategories>[<$mt:SubCatsRecurse max_depth="1"$>]</mt:HasSubCategories></mt:TopLevelCategories>
+--- expected
+top[foo|bar|baz[]]
+
+=== MTSubCatsRecurse glue skips empty siblings at multiple levels
+--- template
+<mt:TopLevelCategories glue="|"><mt:If tag="CategoryLabel" ne="bar"><mt:If tag="CategoryLabel" ne="abc"><mt:CategoryLabel><mt:HasSubCategories>[<$mt:SubCatsRecurse$>]</mt:HasSubCategories></mt:If></mt:If></mt:TopLevelCategories>
+--- expected
+top[foo|baz[def|ghi]]
