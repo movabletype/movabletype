@@ -498,9 +498,35 @@ sub field_permissions {
 sub permission_group {
     my $obj  = shift;
     my $name = $obj->name;
-    my $site = MT->model('blog')->load({ id => $obj->blog_id }, { fetchonly => [qw/name id/] }) or return MT->translate('[_1]', $name);
+    my $site = _permission_site($obj->blog_id) or return MT->translate('[_1]', $name);
     return MT->translate( '"[_1]" (Site: "[_2]" ID: [_3])',
         $name, $site->name, $site->id );
+}
+
+sub _permission_sites {
+    return MT->request->{__stash}{'MT::ContentType::permission_sites'} ||= {};
+}
+
+sub _permission_site {
+    my ($blog_id) = @_;
+    my $sites = _permission_sites();
+    _load_permission_sites($blog_id) unless exists $sites->{$blog_id};
+    return $sites->{$blog_id};
+}
+
+sub _load_permission_sites {
+    my @blog_ids = @_;
+    my $sites    = _permission_sites();
+    my @ids_to_load;
+    for my $blog_id (@blog_ids) {
+        next if exists $sites->{$blog_id};
+        $sites->{$blog_id} = undef;
+        push @ids_to_load, $blog_id;
+    }
+    return unless @ids_to_load;
+    my @loaded_sites = MT->model('blog')->load({ id => \@ids_to_load }, { fetchonly => [qw/id name/] });
+    $sites->{ $_->id } = $_ for @loaded_sites;
+    return;
 }
 
 sub blog {
@@ -554,8 +580,9 @@ sub all_permissions {
     my %ret;
     my @content_types
         = _eval_if_mssql_server_or_oracle( sub { @{ $class->load_all } } );
+    _load_permission_sites(map { $_->blog_id } @content_types);
     for my $content_type (@content_types) {
-        %ret = (%ret, %{ $content_type->permissions }) if MT->model('blog')->load({ id => $content_type->blog_id }, { fetchonly => [qw/id/] });
+        %ret = (%ret, %{ $content_type->permissions }) if _permission_site($content_type->blog_id);
     }
     return MT->request->{__stash}{$cache_key} = \%ret;
 }
