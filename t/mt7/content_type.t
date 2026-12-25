@@ -109,5 +109,31 @@ subtest 'categories_fields' => sub {
         '1 categories field' );
 };
 
+subtest 'all_permissions loads sites in one query' => sub {
+    my $other_blog = MT::Test::Permission->make_blog;
+    my $blog_ct    = MT::Test::Permission->make_content_type(blog_id => 1);
+    MT::Test::Permission->make_content_type(blog_id => $other_blog->id);
+    MT::Test::Permission->make_content_type(blog_id => 9999);              # site does not exist
+    my $blog_cf = MT::Test::Permission->make_content_field(blog_id => 1, content_type_id => $blog_ct->id);
+    $blog_ct->fields([{ id => $blog_cf->id }]);
+    $blog_ct->save or die $blog_ct->errstr;
+
+    my $orig_disable = MT->config->DisableContentFieldPermission;
+    MT->config->DisableContentFieldPermission(0, 1);
+    is(MT->config->DisableContentFieldPermission, 0, 'content field permission is enabled');
+
+    MT->request->reset;
+    no warnings 'once';
+    local $Data::ObjectDriver::PROFILE = 1;
+    Data::ObjectDriver->profiler->reset;
+    MT::ContentType->all_permissions;
+    my @queries = grep { /FROM mt_blog / } @{ Data::ObjectDriver->profiler->query_log };
+
+    is(scalar @queries, 1, 'sites are loaded in one query') or diag explain \@queries;
+    like($queries[0], qr/^SELECT blog_id, blog_name FROM mt_blog /, 'only blog_id and blog_name are loaded');
+
+    MT->config->DisableContentFieldPermission($orig_disable, 1);
+};
+
 done_testing;
 
